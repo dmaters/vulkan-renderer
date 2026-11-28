@@ -128,3 +128,48 @@ bool ResourceUsage::IsReadAccess(ResourceUsage::Type type) {
 			return false;
 	}
 }
+
+vk::ImageUsageFlags ResourceUsage::GetImageUsageFlags(Type type) {
+	switch (type) {
+		case Type::SampledRead:
+		case Type::ShaderRead:
+			return vk::ImageUsageFlagBits::eSampled;
+		case Type::ShaderWrite:
+			return vk::ImageUsageFlagBits::eStorage;
+		case Type::ColorAttachmentWrite:
+			return vk::ImageUsageFlagBits::eColorAttachment;
+		case Type::DepthStencilRead:
+		case Type::DepthStencilWrite:
+			return vk::ImageUsageFlagBits::eDepthStencilAttachment;
+		case Type::TransferSrc:
+			return vk::ImageUsageFlagBits::eTransferSrc;
+		case Type::TransferDst:
+			return vk::ImageUsageFlagBits::eTransferDst;
+		default:
+			return {};
+	}
+}
+vk::BufferUsageFlags ResourceUsage::GetBufferUsageFlags(Type type) {
+	switch (type) {
+		case Type::StorageBufferWrite:
+		case Type::StorageBufferRead:
+		case Type::ShaderWrite:
+			return vk::BufferUsageFlagBits::eStorageBuffer;
+		case Type::VertexBuffer:
+			return vk::BufferUsageFlagBits::eVertexBuffer;
+		case Type::IndexBuffer:
+			return vk::BufferUsageFlagBits::eIndexBuffer;
+		case Type::UniformBuffer:
+			return vk::BufferUsageFlagBits::eUniformBuffer;
+		case Type::IndirectBufferRead:
+			return vk::BufferUsageFlagBits::eIndirectBuffer;
+		case Type::TransferSrc:
+			return vk::BufferUsageFlagBits::eTransferSrc;
+		case Type::TransferDst:
+			return vk::BufferUsageFlagBits::eTransferDst;
+		case Type::AccellerationStructureRead:
+			return vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR;
+		default:
+			return {};
+	}
+}

@@ -22,7 +22,7 @@ add_subdirectory(thirdparty)
 target_link_libraries(${PROJECT_NAME} PRIVATE thirdparty)
 
 if (MSVC)
-    target_compile_options(${PROJECT_NAME} PRIVATE /DEBUG:FULL /EHsc /W4)
+    target_compile_options(${PROJECT_NAME} PRIVATE /std:c++latest)
 else ()
     target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wpedantic)
 endif ()

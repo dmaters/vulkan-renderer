@@ -1,9 +1,9 @@
 #pragma once
 
-
 #include <filesystem>
 #include <vulkan/vulkan.hpp>
 
+#include "CommandBuffer.hpp"
 #include "Instance.hpp"
 #include "RenderingConfiguration.hpp"
 #include "material/MaterialManager.hpp"
@@ -38,6 +38,13 @@ private:
 	std::size_t m_resourceCount;
 	Scene m_scene;
 
+	struct FrameResidualData {
+		std::size_t frame;
+		ResourceManager::AllocationIndex allocation;
+	};
+	std::queue<FrameResidualData> m_transientAllocations;
+
+	std::size_t m_currentFrame = 0;
 
 	void registerPasses();
 
@@ -45,6 +52,9 @@ public:
 	Renderer();
 	void load(const std::filesystem::path& path);
 	void render();
+
+	void execute(CommandBuffer&& commandQueue);
+
 	void setResolution(int width, int height);
 	glm::ivec2 getResolution() const { return m_configuration.resolution; }
 

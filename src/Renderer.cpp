@@ -11,6 +11,8 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "CommandBuffer.hpp"
+#include "CommandBufferRunner.hpp"
 #include "Instance.hpp"
 #include "Swapchain.hpp"
 #include "material/MaterialManager.hpp"
@@ -148,7 +150,7 @@ void Renderer::render() {
 void Renderer::setResolution(int width, int height) {
 	auto& swapchain = Instance::Get().swapchain;
 
-	swapchain.setResolutionHint({ (uint32_t)width, (uint32_t)height });
+	swapchain.setResolutionHint({(uint32_t)width, (uint32_t)height});
 	swapchain.rebuild();
 
 	m_configuration.resolution = {
@@ -165,4 +167,23 @@ void Renderer::load(const std::filesystem::path& path) {
 
 	UI::Data.sceneData.scenePath = path.string();
 	UI::Data.sceneData.resourceCount = m_resourceCount;
+}
+
+void Renderer::execute(CommandBuffer&& commandBuffer) {
+	auto vulkanBuffer = *Instance::Get().device.allocateCommandBuffers(
+		vk::CommandBufferAllocateInfo {
+			.commandPool = m_commandPool,
+			.level = vk::CommandBufferLevel::ePrimary,
+			.commandBufferCount = 1,
+		}
+	);
+
+	auto runner = CommandBufferRunner(vulkanBuffer[0], commandBuffer, m_resourceManager);
+
+	for (auto& allocation : runner.getTransientAllocations().items()) {
+		m_transientAllocations.push({
+			.frame = m_currentFrame,
+			.allocation = allocation,
+		});
+	}
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <span>
 
 template <typename T, std::size_t N>
 class FixedVector {
@@ -14,4 +15,6 @@ public:
 
 	T& operator[](std::size_t i) { return m_elements[i]; }
 	const T& operator[](std::size_t i) const { return m_elements[i]; }
+
+	const std::span<T> items() const { return std::span(m_elements, 0, m_count); }
 };

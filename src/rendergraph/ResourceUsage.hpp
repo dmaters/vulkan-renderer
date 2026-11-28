@@ -35,4 +35,8 @@ struct Access {
 Access GetAccess(Type type);
 
 bool IsReadAccess(Type type);
+
+vk::ImageUsageFlags GetImageUsageFlags(Type type);
+vk::BufferUsageFlags GetBufferUsageFlags(Type type);
+
 };	// namespace ResourceUsage
