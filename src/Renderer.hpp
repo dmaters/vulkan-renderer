@@ -6,6 +6,7 @@
 #include "CommandBuffer.hpp"
 #include "Instance.hpp"
 #include "RenderingConfiguration.hpp"
+#include "StagingAllocation.hpp"
 #include "material/MaterialManager.hpp"
 #include "rendergraph/FeatureRegister.hpp"
 #include "rendergraph/RenderGraph.hpp"
@@ -38,12 +39,7 @@ private:
 	std::size_t m_resourceCount;
 	Scene m_scene;
 
-	struct FrameResidualData {
-		std::size_t frame;
-		ResourceManager::AllocationIndex allocation;
-	};
-	std::queue<FrameResidualData> m_transientAllocations;
-
+	std::array<StagingAllocation, 3> m_stagingAllocations;
 	std::size_t m_currentFrame = 0;
 
 	void registerPasses();
@@ -53,7 +49,8 @@ public:
 	void load(const std::filesystem::path& path);
 	void render();
 
-	void execute(CommandBuffer&& commandQueue);
+	CommandBuffer getCommandBuffer();
+	void execute(CommandBuffer&& commandBuffer);
 
 	void setResolution(int width, int height);
 	glm::ivec2 getResolution() const { return m_configuration.resolution; }

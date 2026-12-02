@@ -4,7 +4,6 @@
 #include <vulkan/vulkan.hpp>
 
 #include "SceneLoader.hpp"
-#include "resources/ResourceWriteTransaction.hpp"
 
 class AccelerationStructureManager {
 public:
@@ -29,13 +28,13 @@ public:
 	AccelerationStructureManager(ResourceManager& resourceManager) : m_resourceManager(resourceManager) {}
 
 	void addScene(
+		vk::CommandBuffer& commandBuffer,
 		SceneLoader::SceneInstance& scene,
 		BufferHandle vertexBuffer,
-		BufferHandle indexBuffer,
-		ResourceWriteTransaction& transaction
+		BufferHandle indexBuffer
 	);
 
-	TLASData buildTLAS(Scene& scene, ResourceWriteTransaction& transaction);
+	TLASData buildTLAS(Scene& scene, vk::CommandBuffer& commandBuffer);
 
 	void cleanup();
 };

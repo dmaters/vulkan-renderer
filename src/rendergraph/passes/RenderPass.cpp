@@ -104,21 +104,6 @@ void RenderPass::Begin(Task::BuildContext& context, AttachmentOp color, Attachme
 						  }
 	  }
 	);
-
-	auto& buffers = context.resourceManager.getBuffers(context.scene.allocation);
-	Buffer& positionBuffer = context.resourceManager.getBuffer(buffers[0]);
-	Buffer& attributeBuffer = context.resourceManager.getBuffer(buffers[1]);
-	Buffer& indexBuffer = context.resourceManager.getBuffer(buffers[2]);
-
-	context.commandBuffer.bindVertexBuffers(
-		0,
-		{
-			positionBuffer.buffer,
-			attributeBuffer.buffer,
-		},
-		{ 0, 0 }
-	);
-	context.commandBuffer.bindIndexBuffer(indexBuffer.buffer, 0, vk::IndexType::eUint32);
 }
 
 void RenderPass::Begin(Task::BuildContext& context, AttachmentOp color, AttachmentOp depth) {
@@ -147,6 +132,21 @@ void RenderPass::Begin(Task::BuildContext& context, AttachmentOp color, Attachme
 }
 
 void RenderPass::QuadDraw(Task::BuildContext& context, MaterialIndex materialIndex) {
+	auto& buffers = context.resourceManager.getBuffers(context.scene.allocation);
+	Buffer& positionBuffer = context.resourceManager.getBuffer(buffers[0]);
+	Buffer& attributeBuffer = context.resourceManager.getBuffer(buffers[1]);
+	Buffer& indexBuffer = context.resourceManager.getBuffer(buffers[2]);
+
+	context.commandBuffer.bindVertexBuffers(
+		0,
+		{
+			positionBuffer.buffer,
+			attributeBuffer.buffer,
+		},
+		{0, 0}
+	);
+	context.commandBuffer.bindIndexBuffer(indexBuffer.buffer, 0, vk::IndexType::eUint32);
+
 	const Pipeline& material = context.materialManager.getPipeline(materialIndex);
 
 	context.commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, material.pipeline);
@@ -253,6 +253,21 @@ void RenderPass::IndirectDraw(
 	uint32_t pushConstant,
 	std::size_t indirectSlot
 ) {
+	auto& buffers = context.resourceManager.getBuffers(context.scene.allocation);
+	Buffer& positionBuffer = context.resourceManager.getBuffer(buffers[0]);
+	Buffer& attributeBuffer = context.resourceManager.getBuffer(buffers[1]);
+	Buffer& indexBuffer = context.resourceManager.getBuffer(buffers[2]);
+
+	context.commandBuffer.bindVertexBuffers(
+		0,
+		{
+			positionBuffer.buffer,
+			attributeBuffer.buffer,
+		},
+		{0, 0}
+	);
+	context.commandBuffer.bindIndexBuffer(indexBuffer.buffer, 0, vk::IndexType::eUint32);
+
 	Buffer& indirectBufferDevice = context.getInput<Buffer&>(indirectSlot);
 
 	const Pipeline& pipeline = context.materialManager.getPipeline(material);

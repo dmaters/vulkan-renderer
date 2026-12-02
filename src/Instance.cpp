@@ -251,7 +251,7 @@ DeviceInfo createDevice(vk::PhysicalDevice physicalDevice) {
 
 	return {
 		.device = device,
-		.raytracingSupport = raytracingSupport,
+		.raytracingSupport = false && raytracingSupport,
 	};
 }
 

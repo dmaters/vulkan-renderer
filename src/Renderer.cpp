@@ -52,6 +52,11 @@ Renderer::Renderer() :
 	auto& instance = Instance::Get();
 	m_graphicsQueue = instance.device.getQueue(instance.queueFamiliesIndices.graphicsIndex, 0);
 	m_presentQueue = instance.device.getQueue(instance.queueFamiliesIndices.presentIndex, 0);
+	auto [status, commandPool] = instance.device.createCommandPool({
+		.queueFamilyIndex = instance.queueFamiliesIndices.graphicsIndex,
+
+	});
+	m_commandPool = commandPool;
 
 	auto swapchainResolution = Instance::Get().swapchain.getResolution();
 	m_configuration.resolution = {
@@ -81,13 +86,17 @@ Renderer::Renderer() :
 
 	registerPasses();
 
+	for (auto& allocation : m_stagingAllocations) {
+		allocation = StagingAllocation(m_resourceManager);
+	}
+
 	UI::Data.renderingData.featureRegister = m_featureRegister;
 	m_graph.emplace(m_configuration, m_taskRegister, Instance::Get().swapchain, m_resourceManager, m_materialManager);
-	reloadGraphBuffers(m_scene.allocation, m_sharedSceneBuffers, m_resourceManager, *m_graph);
 	updateGraph(m_taskRegister, *m_graph, m_scene);
 }
 
 void Renderer::render() {
+	m_stagingAllocations[m_currentFrame % 3].reset();
 	m_materialManager.update();
 	auto swapchainResolution = Instance::Get().swapchain.getResolution();
 
@@ -109,7 +118,10 @@ void Renderer::render() {
 	bool res = m_graph->submit(m_scene);
 
 	if (m_loadingScene) {
-		std::size_t loadedCount = m_sceneManager.sync();
+		auto commandBuffer = getCommandBuffer();
+		std::size_t loadedCount = m_sceneManager.sync(commandBuffer);
+		execute(std::move(commandBuffer));
+
 		UI::Data.sceneData.resourceLoadedCount = loadedCount;
 
 		if (loadedCount == m_resourceCount) {
@@ -163,27 +175,37 @@ void Renderer::setResolution(int width, int height) {
 void Renderer::load(const std::filesystem::path& path) {
 	Instance::Get().device.waitIdle();
 	m_loadingScene = true;
-	m_resourceCount = m_sceneManager.loadAsync(path);
+
+	auto commandBuffer = getCommandBuffer();
+
+	m_resourceCount = m_sceneManager.loadAsync(path, commandBuffer);
+	execute(std::move(commandBuffer));
 
 	UI::Data.sceneData.scenePath = path.string();
 	UI::Data.sceneData.resourceCount = m_resourceCount;
 }
-
+CommandBuffer Renderer::getCommandBuffer() {
+	return CommandBuffer(m_resourceManager, m_stagingAllocations[m_currentFrame % 3]);
+}
 void Renderer::execute(CommandBuffer&& commandBuffer) {
-	auto vulkanBuffer = *Instance::Get().device.allocateCommandBuffers(
+	auto commandBufferAllocationResult = Instance::Get().device.allocateCommandBuffers(
 		vk::CommandBufferAllocateInfo {
 			.commandPool = m_commandPool,
 			.level = vk::CommandBufferLevel::ePrimary,
 			.commandBufferCount = 1,
 		}
 	);
+	auto vulkanBuffer = commandBufferAllocationResult.value[0];
 
-	auto runner = CommandBufferRunner(vulkanBuffer[0], commandBuffer, m_resourceManager);
+	vulkanBuffer.begin(vk::CommandBufferBeginInfo {.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+	auto runner = CommandBufferRunner(vulkanBuffer, commandBuffer, m_resourceManager);
 
-	for (auto& allocation : runner.getTransientAllocations().items()) {
-		m_transientAllocations.push({
-			.frame = m_currentFrame,
-			.allocation = allocation,
-		});
-	}
+	vulkanBuffer.end();
+
+	vk::SubmitInfo info {
+		.commandBufferCount = 1,
+		.pCommandBuffers = &vulkanBuffer,
+	};
+
+	m_graphicsQueue.submit(1, &info, vk::Fence {});
 }

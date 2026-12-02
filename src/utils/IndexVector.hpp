@@ -15,6 +15,10 @@ public:
 			   });
 	}
 
-	T& operator[](Idx idx) { return Base::operator[](static_cast<std::size_t>(idx)); }
+	T& operator[](Idx idx) {
+		auto i = static_cast<std::size_t>(idx);
+		if (Base::size() <= i) Base::insert_range(Base::end(), std::vector<T>(i - Base::size() + 1, T {}));
+		return Base::operator[](i);
+	}
 	const T& operator[](Idx idx) const { return Base::operator[](static_cast<std::size_t>(idx)); }
 };

@@ -7,9 +7,9 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "StagingAllocation.hpp"
 #include "rendergraph/ResourceUsage.hpp"
 #include "resources/ResourceManager.hpp"
-#include "utils/FixedVector.hpp"
 #include "utils/IndexVector.hpp"
 
 class CommandBuffer {
@@ -48,12 +48,9 @@ private:
 		ResourceUsage::Type usage;
 	};
 
-	struct StagingAllocation {
-		ResourceManager::AllocationIndex allocation;
-		BufferIndex buffer;
-		std::size_t occupiedOffset;
-	};
-	FixedVector<StagingAllocation, 5> m_stagingBuffers;
+	StagingAllocation& m_stagingAllocation;
+	BufferIndex m_stagingAllocationIndex;
+
 	std::flat_map<BufferIndex, BufferHandle> m_stagingBufferHandles;
 
 	IndexVector<ImageIndex, std::vector<ResourceReference>> m_imageReferences;
@@ -71,8 +68,7 @@ private:
 	ResourceManager& m_resourceManager;
 
 public:
-	CommandBuffer(ResourceManager& resourceManager);
-	~CommandBuffer();
+	CommandBuffer(ResourceManager& resourceManager, StagingAllocation& stagingAllocation);
 
 	BufferIndex createBuffer(const BufferDescription& bufferDescription);
 	ImageIndex createImage(const ImageDescription& description);

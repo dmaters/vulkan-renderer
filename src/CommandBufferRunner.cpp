@@ -15,53 +15,59 @@ CommandBufferRunner::CommandBufferRunner(
 	vk::CommandBuffer& vulkanBuffer, CommandBuffer& commandBuffer, ResourceManager& resourceManager
 ) :
 	m_resourceManager(resourceManager), m_vulkanBuffer(vulkanBuffer) {
-	std::vector<ResourceManager::ImageDescription> images {};
-
-	for (const auto& [image, references] : commandBuffer.m_imageReferences.items()) {
-		vk::ImageUsageFlags usageFlags {};
-		for (auto& [task, usage] : references) {
-			usageFlags |= ResourceUsage::GetImageUsageFlags(usage);
-		}
-		images.push_back({
-			.width = (uint32_t)commandBuffer.m_imageDescriptions[image].width,
-			.height = (uint32_t)commandBuffer.m_imageDescriptions[image].height,
-			.depth = (uint32_t)commandBuffer.m_imageDescriptions[image].depth,
-			.miplevels = (uint32_t)commandBuffer.m_imageDescriptions[image].miplevels,
-			.format = commandBuffer.m_imageDescriptions[image].format,
-			.usage = usageFlags,
-
-		});
-	}
-	std::vector<ResourceManager::BufferDescription> buffers {};
-
-	for (const auto& [buffer, references] : commandBuffer.m_bufferReferences.items()) {
-		vk::BufferUsageFlags usageFlags {};
-		for (auto& [task, usage] : references) {
-			usageFlags |= ResourceUsage::GetBufferUsageFlags(usage);
-		}
-		buffers.push_back({
-			.size = (uint32_t)commandBuffer.m_bufferDescriptions[buffer].size,
-			.usage = usageFlags,
-		});
-	}
-
-	auto allocationIndex = resourceManager.createResources(images, buffers, ResourceManager::MemoryLocation::Device);
-
 	m_images.append_range(std::views::repeat(ImageHandle {}, commandBuffer.m_imageCount));
-	for (const auto& [resourceData, handle] :
-		 std::views::zip(commandBuffer.m_imageDescriptions, resourceManager.getImages(allocationIndex))) {
-		const auto& [index, desc] = resourceData;
-		m_images[index] = handle;
+	m_buffers.append_range(std::views::repeat(BufferHandle {}, commandBuffer.m_bufferCount));
+
+	std::vector<ResourceManager::ImageDescription> transientImages {};
+
+	for (const auto& [image, description] : commandBuffer.m_imageDescriptions) {
+		vk::ImageUsageFlags usageFlags {};
+		for (const auto& reference : commandBuffer.m_imageReferences[image]) {
+			usageFlags |= ResourceUsage::GetImageUsageFlags(reference.usage);
+		}
+		transientImages.push_back({
+			.width = (uint32_t)description.width,
+			.height = (uint32_t)description.height,
+			.depth = (uint32_t)description.depth,
+			.miplevels = (uint32_t)description.miplevels,
+			.format = description.format,
+			.usage = usageFlags,
+
+		});
 	}
+	std::vector<ResourceManager::BufferDescription> transientBuffers {};
+
+	for (const auto& [buffer, description] : commandBuffer.m_bufferDescriptions) {
+		vk::BufferUsageFlags usageFlags {};
+		for (const auto& reference : commandBuffer.m_bufferReferences[buffer]) {
+			usageFlags |= ResourceUsage::GetBufferUsageFlags(reference.usage);
+		}
+		transientBuffers.push_back({
+			.size = (uint32_t)description.size,
+			.usage = usageFlags,
+		});
+	}
+
+	if (!transientBuffers.empty() || !transientImages.empty()) {
+		auto allocationIndex =
+			resourceManager.createResources(transientImages, transientBuffers, ResourceManager::MemoryLocation::Device);
+
+		for (const auto& [resourceData, handle] :
+			 std::views::zip(commandBuffer.m_imageDescriptions, resourceManager.getImages(allocationIndex))) {
+			const auto& [index, desc] = resourceData;
+			m_images[index] = handle;
+		}
+
+		for (const auto& [resourceData, handle] :
+			 std::views::zip(commandBuffer.m_bufferDescriptions, resourceManager.getBuffers(allocationIndex))) {
+			const auto& [index, desc] = resourceData;
+			m_buffers[index] = handle;
+		}
+		m_transientAllocations.push_back(allocationIndex);
+	}
+
 	for (const auto& [index, handle] : commandBuffer.m_externalImages) {
 		m_images[index] = handle;
-	}
-
-	m_buffers.append_range(std::views::repeat(BufferHandle {}, commandBuffer.m_bufferCount));
-	for (const auto& [resourceData, handle] :
-		 std::views::zip(commandBuffer.m_bufferDescriptions, resourceManager.getBuffers(allocationIndex))) {
-		const auto& [index, desc] = resourceData;
-		m_buffers[index] = handle;
 	}
 
 	for (const auto& [index, handle] : commandBuffer.m_externalBuffers) {
@@ -69,11 +75,6 @@ CommandBufferRunner::CommandBufferRunner(
 	}
 
 	for (const auto& operation : commandBuffer.m_operations) std::visit([&](const auto& c) { command(c); }, operation);
-
-	for (int i = 0; i < commandBuffer.m_stagingBuffers.size(); i++) {
-		m_transientAllocations.push_back(commandBuffer.m_stagingBuffers[i].allocation);
-	}
-	m_transientAllocations.push_back(allocationIndex);
 }
 
 void CommandBufferRunner::writeBarrier(
@@ -191,7 +192,11 @@ void CommandBufferRunner::command(const CommandBuffer::BufferToImageCopy& info) 
 										.baseArrayLayer = 0,
 										.layerCount = 1,
 										},
-		.imageExtent = destination.size,
+		.imageExtent = vk::Extent3D(
+			destination.size.width / (1 << info.region.destinationMip),
+			destination.size.height / (1 << info.region.destinationMip),
+			1
+		),
 	};
 
 	m_vulkanBuffer.copyBufferToImage(

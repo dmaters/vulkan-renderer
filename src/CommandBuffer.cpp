@@ -1,21 +1,8 @@
 #include "CommandBuffer.hpp"
 
-CommandBuffer::CommandBuffer(ResourceManager& resourceManager) : m_resourceManager(resourceManager) {
-	auto allocation = resourceManager.createResources({}, {
-	    ResourceManager::BufferDescription {
-			.size = CommandBuffer::StagingBufferSize,
-			.usage = vk::BufferUsageFlagBits::eTransferSrc,
-			},
-	}, ResourceManager::MemoryLocation::Host);
-	auto handle = resourceManager.getBuffers(allocation)[0];
-
-	auto index = registerBuffer(handle);
-
-	m_stagingBuffers[0] = {
-		.allocation = allocation,
-		.buffer = index,
-		.occupiedOffset = 0,
-	};
+CommandBuffer::CommandBuffer(ResourceManager& resourceManager, StagingAllocation& stagingAllocation) :
+	m_stagingAllocation(stagingAllocation), m_resourceManager(resourceManager) {
+	m_stagingAllocationIndex = registerBuffer(stagingAllocation.handle);
 }
 
 CommandBuffer::BufferIndex CommandBuffer::createBuffer(const BufferDescription& description) {
@@ -175,19 +162,11 @@ void CommandBuffer::copy(
 
 void CommandBuffer::uploadToBuffer(CommandBuffer::BufferIndex buffer, auto data, std::size_t offset) {
 	auto operationIndex = m_operations.size();
-	CommandBuffer::BufferIndex stagingBuffer;
-	std::size_t stagingOffset;
-	std::size_t size = sizeof(data);
 
-	// TODO: Fetch new temporary block if not available
-	assert(CommandBuffer::StagingBufferSize - m_stagingBuffers[0].occupiedOffset < size);
+	auto stagingOffset = m_stagingAllocation.push(data);
+	auto size = sizeof(data);
 
-	stagingOffset = m_stagingBuffers[0].occupiedOffset;
-	m_stagingBuffers[0].occupiedOffset += size;
-	stagingBuffer = m_stagingBuffers[0].buffer;
-
-	auto* stagingAddress = (std::byte*)m_resourceManager.getBuffer(m_stagingBufferHandles[stagingBuffer]).data;
-	std::memcpy(stagingAddress, data, size);
+	CommandBuffer::BufferIndex stagingBuffer = m_stagingAllocationIndex;
 
 	m_bufferReferences[stagingBuffer].push_back({
 		.operation = operationIndex,

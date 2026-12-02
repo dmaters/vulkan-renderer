@@ -5,7 +5,7 @@
 #include <optional>
 #include <vector>
 
-#include "AccelerationStructureManager.hpp"
+#include "CommandBuffer.hpp"
 #include "material/MaterialManager.hpp"
 #include "resources/ResourceManager.hpp"
 #include "scene/Scene.hpp"
@@ -20,17 +20,11 @@ private:
 	struct LoadingData {
 		std::unique_ptr<SceneLoader> sceneLoader;
 		Scene mergedScene;
-		std::vector<vk::AccelerationStructureKHR> BLAS;
 		ResourceManager::AllocationIndex stagingAllocation;
 		ResourceManager::AllocationIndex sharedAllocation;
 
 		std::size_t resourceLoadedCount = 0;
-
-		vk::CommandPool commandPool;
 	};
-
-	vk::Semaphore m_semaphore;
-	uint64_t m_transferCount = 0;
 
 	ResourceManager& m_resourceManager;
 	MaterialManager& m_materialManager;
@@ -48,18 +42,19 @@ private:
 	ResourceManager::AllocationIndex m_dummyAllocation;
 	std::optional<ResourceManager::AllocationIndex> m_sharedAllocation;
 
-	AccelerationStructureManager m_asManager;
 
 	Scene m_scene;
 
 public:
-	SceneManager(ResourceManager&, MaterialManager&);
+	SceneManager(ResourceManager& resourceManager, MaterialManager& materialManager);
+
+	void init(CommandBuffer& commandBuffer);
 
 	using ResourceCount = std::size_t;
-	ResourceCount loadAsync(const std::filesystem::path&);
+	ResourceCount loadAsync(const std::filesystem::path& path, CommandBuffer& commandBuffer);
 
 	using LoadedResourceCount = std::size_t;
-	LoadedResourceCount sync();
+	LoadedResourceCount sync(CommandBuffer& commandBuffer);
 
 	struct SyncronizationData {
 		vk::Semaphore semaphore;
