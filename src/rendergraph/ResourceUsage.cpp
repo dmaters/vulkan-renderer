@@ -168,7 +168,8 @@ vk::BufferUsageFlags ResourceUsage::GetBufferUsageFlags(Type type) {
 		case Type::TransferDst:
 			return vk::BufferUsageFlagBits::eTransferDst;
 		case Type::AccellerationStructureRead:
-			return vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR;
+			return vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR |
+				   vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR;
 		default:
 			return {};
 	}

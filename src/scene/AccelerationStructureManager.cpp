@@ -1,89 +1,165 @@
 #include "AccelerationStructureManager.hpp"
 
-#include "AccelerationStructureBuilder.hpp"
+#include <vector>
 
-void AccelerationStructureManager::addScene(
-	vk::CommandBuffer commandBuffer,
-	SceneLoader::SceneInstance& scene,
-	BufferHandle vertexBuffer,
-	BufferHandle indexBuffer
-) {
-	AccelerationStructureBuilder builder;
+#include "CommandBuffer.hpp"
+#include "Instance.hpp"
+#include "resources/ResourceManager.hpp"
 
-	AccelerationStructureBuilder asBuilder;
-	auto blasAllocationInfo = asBuilder.queryBLASAllocationInfo(scene.primitives);
-	std::vector<ResourceManager::BufferDescription> scratchDescriptions(blasAllocationInfo.scratchBuffers);
+struct BLASAllocationSizes {
+	std::vector<std::size_t> blas;
+	std::vector<std::size_t> scratch;
+};
 
-	auto blasAllocation =
-		m_resourceManager.createResources({}, blasAllocationInfo.asBuffers, ResourceManager::MemoryLocation::Device);
+static BLASAllocationSizes queryBLASAllocationInfo(std::span<Primitive> primitives) {
+	auto& device = Instance::Get().device;
 
-	auto scratchAllocation = m_resourceManager.createResources(
-		{}, blasAllocationInfo.scratchBuffers, ResourceManager::MemoryLocation::Device
-	);
+	std::vector<std::size_t> asBuffers;
+	asBuffers.reserve(primitives.size());
+	std::vector<std::size_t> scratchBuffers;
+	scratchBuffers.reserve(primitives.size());
 
-	auto blases = builder.buildBLAS(
-		commandBuffer,
-		{
-			.primitives = scene.primitives,
-			.blasBuffers = m_resourceManager.getBuffers(blasAllocation),
-			.scratchBuffers = m_resourceManager.getBuffers(scratchAllocation),
-			.vertexBuffer = vertexBuffer,
-			.indexBuffer = indexBuffer,
-			.resourceManager = m_resourceManager,
-		}
-	);
+	for (auto& primitive : primitives) {
+		vk::AccelerationStructureGeometryTrianglesDataKHR triangleLayout {
+			.vertexFormat = vk::Format::eR32G32B32Sfloat,
+			.indexType = vk::IndexType::eUint32,
+		};
 
-	m_blases.insert(m_blases.end(), blases.begin(), blases.end());
+		vk::AccelerationStructureGeometryKHR geometry {
+			.geometryType = vk::GeometryTypeKHR::eTriangles,
+			.geometry = {.triangles = triangleLayout},
+			.flags = vk::GeometryFlagBitsKHR::eOpaque,
+		};
+		vk::AccelerationStructureBuildGeometryInfoKHR geometryInfo {
+			.type = vk::AccelerationStructureTypeKHR::eBottomLevel,
+			.mode = vk::BuildAccelerationStructureModeKHR::eBuild,
+			.geometryCount = 1,
+			.pGeometries = &geometry,
+		};
 
-	m_blasAllocations.push_back(blasAllocation);
-	m_blasScratcAllocation = scratchAllocation;
+		auto sizes = device.getAccelerationStructureBuildSizesKHR(
+			vk::AccelerationStructureBuildTypeKHR::eDevice, geometryInfo, primitive.indexCount / 3
+		);
+
+		asBuffers.push_back(sizes.accelerationStructureSize);
+		scratchBuffers.push_back(sizes.buildScratchSize);
+	}
+
+	return BLASAllocationSizes {
+		.blas = std::move(asBuffers),
+		.scratch = std::move(scratchBuffers),
+	};
 }
+struct TLASAllocationInfo {
+	std::size_t tlas;
+	std::size_t scratch;
+	std::size_t instances;
+};
+static TLASAllocationInfo queryTLASAllocationInfo(std::size_t primitiveInstancesCount) {
+	auto& device = Instance::Get().device;
 
-AccelerationStructureManager::TLASData AccelerationStructureManager::buildTLAS(
-	Scene& scene, vk::CommandBuffer commandBuffer
-) {
-	vk::AccelerationStructureKHR tlas;
-	AccelerationStructureBuilder builder;
-
-	auto tlasAllocationInfo = builder.queryTLASAllocationInfo(scene.primitives.size());
-
-	auto tlasAllocation =
-		m_resourceManager.createResources({}, {tlasAllocationInfo.asBuffer}, ResourceManager::MemoryLocation::Device);
-
-	auto instanceDataAllocation = m_resourceManager.createResources(
-		{}, {tlasAllocationInfo.instanceData}, ResourceManager::MemoryLocation::HostVisible
-	);
-
-	auto scratchAllocation = m_resourceManager.createResources(
-		{}, {tlasAllocationInfo.scratchBuffer}, ResourceManager::MemoryLocation::Device
-	);
-
-	tlas = builder.buildTLAS(
-		commandBuffer,
-		{
-			.primitives = scene.primitives,
-			.blas = m_blases,
-			.transforms = scene.transforms,
-			.instancesBuffer = m_resourceManager.getBuffers(instanceDataAllocation)[0],
-			.asBuffer = m_resourceManager.getBuffers(tlasAllocation)[0],
-			.scratchBuffer = m_resourceManager.getBuffers(scratchAllocation)[0],
-			.resourceManager = m_resourceManager,
-		}
-	);
-
-	m_instanceDataAllocation = instanceDataAllocation;
-	m_tlasScratchAllocation = scratchAllocation;
-
-	m_tlasData = TLASData {
-		.allocationIndex = tlasAllocation,
-		.accelerationStructure = tlas,
+	vk::AccelerationStructureGeometryKHR geometry {
+		.geometryType = vk::GeometryTypeKHR::eInstances,
+		.geometry = {.instances = vk::AccelerationStructureGeometryInstancesDataKHR {}},
+	};
+	vk::AccelerationStructureBuildGeometryInfoKHR tlasGeometryInfo {
+		.type = vk::AccelerationStructureTypeKHR::eTopLevel,
+		.mode = vk::BuildAccelerationStructureModeKHR::eBuild,
+		.geometryCount = 1,
+		.pGeometries = &geometry,
 	};
 
-	return *m_tlasData;
+	auto tlasSizes = device.getAccelerationStructureBuildSizesKHR(
+		vk::AccelerationStructureBuildTypeKHR::eDevice, tlasGeometryInfo, primitiveInstancesCount
+	);
+
+	return {
+		.tlas = tlasSizes.accelerationStructureSize,
+		.scratch = tlasSizes.buildScratchSize,
+		.instances = primitiveInstancesCount * sizeof(vk::AccelerationStructureInstanceKHR),
+	};
 }
 
-void AccelerationStructureManager::cleanup() {
-	if (m_blasScratcAllocation.has_value()) m_resourceManager.freeAllocation(*m_blasScratcAllocation);
-	if (m_tlasScratchAllocation.has_value()) m_resourceManager.freeAllocation(*m_tlasScratchAllocation);
-	if (m_instanceDataAllocation.has_value()) m_resourceManager.freeAllocation(*m_instanceDataAllocation);
+void AccelerationStructureManager::addToScene(
+	CommandBuffer& commandBuffer,
+	BufferHandle vertexBuffer,
+	BufferHandle indexBuffer,
+	std::span<Primitive> primitives,
+	std::span<glm::mat4> transforms
+) {
+	auto verticesIndex = commandBuffer.registerBuffer(vertexBuffer);
+	auto indicesIndex = commandBuffer.registerBuffer(indexBuffer);
+
+	auto blasInfo = queryBLASAllocationInfo(primitives);
+
+	std::vector<ResourceManager::BufferDescription> blasDescriptions;
+	blasDescriptions.reserve(blasInfo.blas.size());
+
+	for (const auto& size : blasInfo.blas) {
+		blasDescriptions.push_back({
+			.size = (uint32_t)size,
+			.usage = vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR |
+					 vk::BufferUsageFlagBits::eShaderDeviceAddress,
+		});
+	}
+	auto blasAllocation =
+		m_resourceManager.createResources({}, blasDescriptions, ResourceManager::MemoryLocation::Device);
+
+	std::vector<CommandBuffer::BLASBuildInfo> blasBuildInfos;
+	blasBuildInfos.reserve(primitives.size());
+	auto blasBufferHandles = m_resourceManager.getBuffers(blasAllocation);
+
+	std::vector<CommandBuffer::BufferIndex> blasIndices;
+	blasIndices.reserve(blasBufferHandles.size());
+
+	for (const auto& handle : blasBufferHandles) {
+		auto blas = commandBuffer.registerBuffer(handle);
+		blasIndices.push_back(blas);
+		m_blases[handle.value] = nullptr;
+	}
+	for (int i = 0; i < primitives.size(); i++) {
+		auto scratch = commandBuffer.createBuffer({.size = blasInfo.scratch[i]});
+
+		blasBuildInfos.push_back({
+			.blasBuffer = blasIndices[i],
+			.scratch = scratch,
+			.blas = &m_blases[blasBufferHandles[i].value],
+			.primitive = {
+						  .baseVertex = primitives[i].baseVertex,
+						  .baseIndex = primitives[i].baseIndex,
+						  .indexCount = primitives[i].indexCount,
+						  .vertexCount = primitives[i].vertexCount,
+						  },
+		});
+	}
+
+	commandBuffer.buildBLAS(verticesIndex, indicesIndex, std::move(blasBuildInfos));
+
+	auto tlasInfo = queryTLASAllocationInfo(primitives.size());
+	auto tlasAllocation = m_resourceManager.createResources(
+		{},
+		{{
+		    .size = (uint32_t) tlasInfo.tlas,
+			.usage =  vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+		}},
+		ResourceManager::MemoryLocation::Device
+	);
+
+	std::vector<CommandBuffer::BLASInstance> blasInstances;
+	blasInstances.reserve(primitives.size());
+
+	for (int i = 0; i < primitives.size(); i++) {
+		blasInstances.push_back({
+			.blasBuffer = blasIndices[i],
+			.blas = &m_blases[blasBufferHandles[i].value],
+			.position = &transforms[primitives[i].baseTransform],
+		});
+	}
+
+	auto tlasIndex = commandBuffer.registerBuffer(m_resourceManager.getBuffers(tlasAllocation)[0]);
+	auto tlasScratch = commandBuffer.createBuffer({.size = tlasInfo.scratch});
+
+	m_tlas.emplace(nullptr);
+	m_tlasAllocation = tlasAllocation;
+	commandBuffer.buildTLAS(tlasIndex, tlasScratch, blasInstances, &(*m_tlas));
 }

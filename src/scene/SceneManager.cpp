@@ -86,6 +86,10 @@ void createPlaceholderTextures(
 SceneManager::SceneManager(ResourceManager& resourceManager, MaterialManager& materialManager) :
 	m_resourceManager(resourceManager), m_materialManager(materialManager) {
 	m_scene.allocation = m_dummyAllocation;
+
+	if (Instance::Get().supportedExtensions.raytracing) {
+		m_asManager.emplace(m_resourceManager);
+	}
 }
 
 void SceneManager::init(CommandBuffer& commandBuffer) {
@@ -486,6 +490,23 @@ SceneManager::LoadedResourceCount SceneManager::sync(CommandBuffer& commandBuffe
 			offsets.values,
 			m_resourceManager
 		);
+
+		if (Instance::Get().supportedExtensions.raytracing) {
+			auto primitiveCount = m_scenes.back().primitives.size();
+			m_asManager->addToScene(
+				commandBuffer,
+				SharedBufferContainer<BufferHandle>(sharedBuffers).vertices,
+				SharedBufferContainer<BufferHandle>(sharedBuffers).indices,
+				std::span(
+					m_loadingData->mergedScene.primitives.end() - primitiveCount,
+					m_loadingData->mergedScene.primitives.end()
+				),
+				std::span(
+					m_loadingData->mergedScene.transforms.end() - primitiveCount,
+					m_loadingData->mergedScene.transforms.end()
+				)
+			);
+		}
 	}
 
 	return count;
@@ -510,8 +531,17 @@ Scene SceneManager::getScene() {
 
 	m_sharedAllocation = m_loadingData->sharedAllocation;
 	m_scene.allocation = m_loadingData->sharedAllocation;
-	m_loadingData = std::nullopt;
+	if (Instance::Get().supportedExtensions.raytracing) {
+		auto tlasData = m_asManager->getTLAS();
+		m_scene.tlas.emplace(
+			Scene::TLAS {
+				.tlasBuffer = tlasData.buffer,
+				.as = tlasData.accelerationStructure,
+			}
+		);
+	}
 
+	m_loadingData = std::nullopt;
 
 	return m_scene;
 }

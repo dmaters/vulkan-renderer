@@ -8,6 +8,7 @@
 #include "CommandBuffer.hpp"
 #include "material/MaterialManager.hpp"
 #include "resources/ResourceManager.hpp"
+#include "scene/AccelerationStructureManager.hpp"
 #include "scene/Scene.hpp"
 #include "scene/SceneLoader.hpp"
 
@@ -40,8 +41,10 @@ private:
 	std::vector<SceneGeometryBufferDescriptions> m_sharedBuffersDescriptions;
 
 	ResourceManager::AllocationIndex m_dummyAllocation;
+
 	std::optional<ResourceManager::AllocationIndex> m_sharedAllocation;
 
+	std::optional<AccelerationStructureManager> m_asManager;
 
 	Scene m_scene;
 

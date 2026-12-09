@@ -93,7 +93,7 @@ ResourceManager::AllocationIndex ResourceManager::createResources(
 
 		vk::MemoryRequirements requirements = device.getImageMemoryRequirements(image);
 
-		ImageHandle handle = { static_cast<ImageHandle>(m_images.size()) };
+		ImageHandle handle = {static_cast<ImageHandle>(m_images.size())};
 
 		requiredSize = (requiredSize + requirements.alignment - 1) & ~(requirements.alignment - 1);
 		requiredSize += requirements.size;
@@ -104,10 +104,12 @@ ResourceManager::AllocationIndex ResourceManager::createResources(
 		m_images.push_back({
 			.image = image,
 			.format = description.format,
-			.size = { description.width,
-                     description.height,
-                     description.depth,
-					},
+			.size =
+				{
+					   description.width,
+					   description.height,
+					   description.depth,
+					   },
 			.mipLevels = description.miplevels,
 		});
 
@@ -121,7 +123,7 @@ ResourceManager::AllocationIndex ResourceManager::createResources(
 		auto [bufferCreateStatus, buffer] = device.createBuffer(
 			vk::BufferCreateInfo {
 				.size = bufferSize,
-				.usage = description.usage,
+				.usage = description.usage | vk::BufferUsageFlagBits::eShaderDeviceAddress,
 			}
 		);
 
@@ -132,7 +134,7 @@ ResourceManager::AllocationIndex ResourceManager::createResources(
 
 		resourcesRequirements.push_back(requirements);
 
-		BufferHandle handle = { (uint32_t)m_buffers.size() };
+		BufferHandle handle = {(uint32_t)m_buffers.size()};
 
 		buffers.push_back(handle);
 		m_buffers.push_back(
@@ -167,49 +169,51 @@ ResourceManager::AllocationIndex ResourceManager::createResources(
 			image.image, m_allocations.at(allocIndex).getAllocation().memory, image.allocation->offset
 		);
 
-		auto [viewCreateStatus, view] = device.createImageView( {
-    		.image = image.image,
-    		.viewType = image.size.depth > 1 ? vk::ImageViewType::e3D : vk::ImageViewType::e2D,
-    		.format = image.format,
-    		.subresourceRange = { .aspectMask =
-    								Image::GetAspectFlags(image.format),
-    							.baseMipLevel = 0,
-    							.levelCount = image.mipLevels ,
-    							.baseArrayLayer = 0,
-    							.layerCount = 1,
-    							},
-    	});
+		auto [viewCreateStatus, view] = device.createImageView({
+			.image = image.image,
+			.viewType = image.size.depth > 1 ? vk::ImageViewType::e3D : vk::ImageViewType::e2D,
+			.format = image.format,
+			.subresourceRange = {
+								 .aspectMask = Image::GetAspectFlags(image.format),
+								 .baseMipLevel = 0,
+								 .levelCount = image.mipLevels,
+								 .baseArrayLayer = 0,
+								 .layerCount = 1,
+								 },
+		});
 
 		image.views.push_back(view);
 
 		if (Image::GetAspectFlags(image.format) & vk::ImageAspectFlagBits::eStencil) {
-			auto [stencilStatus, stencilView] = device.createImageView( {
-    		.image = image.image,
-    		.viewType = image.size.depth > 1 ? vk::ImageViewType::e3D : vk::ImageViewType::e2D,
-    		.format = image.format,
-    		.subresourceRange = { .aspectMask = vk::ImageAspectFlagBits::eDepth,
-    							.baseMipLevel = 0,
-    							.levelCount = image.mipLevels ,
-    							.baseArrayLayer = 0,
-    							.layerCount = 1,
-    							},
-    	    });
+			auto [stencilStatus, stencilView] = device.createImageView({
+				.image = image.image,
+				.viewType = image.size.depth > 1 ? vk::ImageViewType::e3D : vk::ImageViewType::e2D,
+				.format = image.format,
+				.subresourceRange = {
+									 .aspectMask = vk::ImageAspectFlagBits::eDepth,
+									 .baseMipLevel = 0,
+									 .levelCount = image.mipLevels,
+									 .baseArrayLayer = 0,
+									 .layerCount = 1,
+									 },
+			});
 			image.views.push_back(stencilView);
 		}
 
 		if (image.mipLevels > 1) {
 			for (int mip = 0; mip < imagesDescriptions[i].miplevels; mip++) {
-				auto [mipViewStatus, mipView] = device.createImageView( {
-              		.image = image.image,
-              		.viewType = image.size.depth > 1 ? vk::ImageViewType::e3D : vk::ImageViewType::e2D,
-              		.format = image.format,
-              		.subresourceRange = { .aspectMask = Image::GetAspectFlags(image.format),
-             							.baseMipLevel = (uint32_t)mip,
-             							.levelCount = 1,
-             							.baseArrayLayer = 0,
-             							.layerCount = 1,
-             							},
-           	    });
+				auto [mipViewStatus, mipView] = device.createImageView({
+					.image = image.image,
+					.viewType = image.size.depth > 1 ? vk::ImageViewType::e3D : vk::ImageViewType::e2D,
+					.format = image.format,
+					.subresourceRange = {
+										 .aspectMask = Image::GetAspectFlags(image.format),
+										 .baseMipLevel = (uint32_t)mip,
+										 .levelCount = 1,
+										 .baseArrayLayer = 0,
+										 .layerCount = 1,
+										 },
+				});
 
 				image.views.push_back(mipView);
 			}

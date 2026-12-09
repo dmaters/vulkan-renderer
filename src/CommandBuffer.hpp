@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <flat_map>
+#include <glm/glm.hpp>
 #include <variant>
 #include <vector>
 #include <vulkan/vulkan.hpp>
@@ -38,21 +39,23 @@ private:
 	struct BufferToBufferCopy;
 	struct BufferToImageCopy;
 	struct ImageClear;
+	struct BuildBLAS;
+	struct BuildTLAS;
 
-	using Operation = std::variant<BufferToBufferCopy, BufferToImageCopy, ImageClear>;
+	using Operation = std::variant<BufferToBufferCopy, BufferToImageCopy, ImageClear, BuildBLAS, BuildTLAS>;
 
 	std::vector<Operation> m_operations;
 	using OperationIndex = std::size_t;
-	struct ResourceReference {
-		OperationIndex operation;
-		ResourceUsage::Type usage;
-	};
 
 	StagingAllocation& m_stagingAllocation;
 	BufferIndex m_stagingAllocationIndex;
 
 	std::flat_map<BufferIndex, BufferHandle> m_stagingBufferHandles;
 
+	struct ResourceReference {
+		OperationIndex operation;
+		ResourceUsage::Type usage;
+	};
 	IndexVector<ImageIndex, std::vector<ResourceReference>> m_imageReferences;
 	IndexVector<BufferIndex, std::vector<ResourceReference>> m_bufferReferences;
 
@@ -94,6 +97,34 @@ public:
 
 	void uploadToBuffer(BufferIndex buffer, auto data, std::size_t offset = 0);
 	void clear(ImageIndex image, const std::array<float, 4>& color);
+
+	struct BLASBuildInfo {
+		BufferIndex blasBuffer;
+		BufferIndex scratch;
+		vk::AccelerationStructureKHR* blas;
+
+		struct Primitive {
+			std::size_t baseVertex;
+			std::size_t baseIndex;
+			std::size_t indexCount;
+			std::size_t vertexCount;
+		};
+		Primitive primitive;
+	};
+	void buildBLAS(BufferIndex vertexBuffer, BufferIndex indexBuffer, std::vector<BLASBuildInfo> buildInfos);
+
+	struct BLASInstance {
+		BufferIndex blasBuffer;
+		vk::AccelerationStructureKHR* blas;
+		glm::mat4* position;
+	};
+
+	void buildTLAS(
+		BufferIndex tlasBuffer,
+		BufferIndex scratch,
+		std::vector<BLASInstance> instances,
+		vk::AccelerationStructureKHR* tlas
+	);
 };
 
 struct CommandBuffer::BufferToBufferCopy {
@@ -121,4 +152,18 @@ struct CommandBuffer::BufferToImageCopy {
 struct CommandBuffer::ImageClear {
 	ImageIndex image;
 	std::array<float, 4> clearValue;
+};
+
+struct CommandBuffer::BuildBLAS {
+	BufferIndex vertexBuffer;
+	BufferIndex indexBuffer;
+	std::vector<BLASBuildInfo> buildInfo;
+};
+struct CommandBuffer::BuildTLAS {
+	BufferIndex tlasBuffer;
+	BufferIndex scratch;
+
+	std::vector<BLASInstance> instances;
+
+	vk::AccelerationStructureKHR* tlas;
 };

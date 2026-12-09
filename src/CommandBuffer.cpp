@@ -1,5 +1,8 @@
 #include "CommandBuffer.hpp"
 
+#include <array>
+#include <vector>
+
 CommandBuffer::CommandBuffer(ResourceManager& resourceManager, StagingAllocation& stagingAllocation) :
 	m_stagingAllocation(stagingAllocation), m_resourceManager(resourceManager) {
 	m_stagingAllocationIndex = registerBuffer(stagingAllocation.handle);
@@ -202,6 +205,73 @@ void CommandBuffer::clear(CommandBuffer::ImageIndex image, const std::array<floa
 		ImageClear {
 			.image = image,
 			.clearValue = clearValue,
+		}
+	);
+}
+
+void CommandBuffer::buildBLAS(
+	BufferIndex vertexBuffer, BufferIndex indexBuffer, std::vector<BLASBuildInfo> buildInfos
+) {
+	auto operationIndex = m_operations.size();
+
+	m_bufferReferences[vertexBuffer].push_back({
+		.operation = operationIndex,
+		.usage = ResourceUsage::Type::StorageBufferRead,
+	});
+
+	m_bufferReferences[indexBuffer].push_back({
+		.operation = operationIndex,
+		.usage = ResourceUsage::Type::StorageBufferRead,
+	});
+
+	for (const auto& info : buildInfos) {
+		m_bufferReferences[info.blasBuffer].push_back({
+			.operation = operationIndex,
+			.usage = ResourceUsage::Type::StorageBufferWrite,
+		});
+		m_bufferReferences[info.scratch].push_back({
+			.operation = operationIndex,
+			.usage = ResourceUsage::Type::StorageBufferWrite,
+		});
+	}
+
+	m_operations.push_back(
+		BuildBLAS {
+			.vertexBuffer = vertexBuffer,
+			.indexBuffer = indexBuffer,
+			.buildInfo = std::move(buildInfos),
+		}
+	);
+}
+
+void CommandBuffer::buildTLAS(
+	BufferIndex tlasBuffer, BufferIndex scratch, std::vector<BLASInstance> instances, vk::AccelerationStructureKHR* tlas
+) {
+	auto operationIndex = m_operations.size();
+
+	m_bufferReferences[tlasBuffer].push_back({
+		.operation = operationIndex,
+		.usage = ResourceUsage::Type::AccellerationStructureRead,
+	});
+
+	m_bufferReferences[scratch].push_back({
+		.operation = operationIndex,
+		.usage = ResourceUsage::Type::StorageBufferWrite,
+	});
+
+	for (const auto& instance : instances) {
+		m_bufferReferences[instance.blasBuffer].push_back({
+			.operation = operationIndex,
+			.usage = ResourceUsage::Type::AccellerationStructureRead,
+		});
+	}
+
+	m_operations.push_back(
+		BuildTLAS {
+			.tlasBuffer = tlasBuffer,
+			.scratch = scratch,
+			.instances = std::move(instances),
+			.tlas = tlas,
 		}
 	);
 }
