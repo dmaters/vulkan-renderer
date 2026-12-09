@@ -1,10 +1,11 @@
 #pragma once
+#include <cassert>
 #include <cstddef>
 
 #include "resources/ResourceManager.hpp"
 
 struct StagingAllocation {
-	static const std::size_t Size = 1 << 18;
+	static const std::size_t Size = 1 << 28;
 
 	ResourceManager::AllocationIndex allocation;
 	BufferHandle handle;
@@ -18,3 +19,13 @@ struct StagingAllocation {
 	StagingAllocation() {}
 	StagingAllocation(ResourceManager& resourceManager);
 };
+
+StagingAllocation::Offset StagingAllocation::push(auto data) {
+	assert((occupiedOffset + sizeof(data)) <= Size);
+
+	std::memcpy((basePtr + occupiedOffset), &data, sizeof(data));
+	auto dataOffset = occupiedOffset;
+	occupiedOffset += sizeof(data);
+
+	return dataOffset;
+}
