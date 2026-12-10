@@ -96,7 +96,7 @@ public:
 	void copy(BufferIndex origin, ImageIndex image);
 
 	void uploadToBuffer(BufferIndex buffer, auto data, std::size_t offset = 0);
-	void clear(ImageIndex image, const std::array<float, 4>& color);
+	void clear(ImageIndex image, const std::array<float, 4>& clearValue);
 
 	struct BLASBuildInfo {
 		BufferIndex blasBuffer;
@@ -131,22 +131,12 @@ struct CommandBuffer::BufferToBufferCopy {
 	BufferIndex origin;
 	BufferIndex destination;
 
-	struct CopyRegion {
-		std::size_t originOffset;
-		std::size_t destinationOffset;
-		std::size_t size;
-	};
-	CopyRegion region;
+	BufferCopyRegion region;
 };
 struct CommandBuffer::BufferToImageCopy {
 	BufferIndex origin;
 	ImageIndex destination;
-	struct CopyRegion {
-		std::size_t originOffset;
-		std::size_t size;
-		std::size_t destinationMip;
-	};
-	CopyRegion region;
+	BufferImageCopyRegion region;
 };
 
 struct CommandBuffer::ImageClear {

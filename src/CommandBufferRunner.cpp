@@ -171,7 +171,9 @@ void CommandBufferRunner::command(const CommandBuffer::BufferToBufferCopy& info)
 	const auto& origin = m_resourceManager.getBuffer(m_buffers[info.origin]);
 	const auto& destination = m_resourceManager.getBuffer(m_buffers[info.destination]);
 
-	vk::BufferCopy region {.srcOffset = 0, .dstOffset = 0, .size = origin.size};
+	vk::BufferCopy region {
+		.srcOffset = info.region.originOffset, .dstOffset = info.region.destinationOffset, .size = origin.size
+	};
 
 	m_vulkanBuffer.copyBuffer(origin.buffer, destination.buffer, 1, &region);
 }
@@ -188,17 +190,17 @@ void CommandBufferRunner::command(const CommandBuffer::BufferToImageCopy& info) 
 	const auto& destination = m_resourceManager.getImage(m_images[info.destination]);
 
 	vk::BufferImageCopy region {
-		.bufferOffset = info.region.originOffset,
+		.bufferOffset = info.region.bufferOffset,
 		.imageSubresource =
 			vk::ImageSubresourceLayers {
 										.aspectMask = destination.getAspectFlags(),
-										.mipLevel = (uint32_t)info.region.destinationMip,
+										.mipLevel = (uint32_t)info.region.mipLevel,
 										.baseArrayLayer = 0,
 										.layerCount = 1,
 										},
 		.imageExtent = vk::Extent3D(
-			destination.size.width / (1 << info.region.destinationMip),
-			destination.size.height / (1 << info.region.destinationMip),
+			destination.size.width / (1 << info.region.mipLevel),
+			destination.size.height / (1 << info.region.mipLevel),
 			1
 		),
 	};

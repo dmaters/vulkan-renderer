@@ -90,12 +90,17 @@ Renderer::Renderer() :
 		allocation = StagingAllocation(m_resourceManager);
 	}
 
+	auto commandBuffer = CommandBuffer(m_resourceManager, m_stagingAllocations[0]);
+	m_sceneManager.init(commandBuffer);
+	execute(std::move(commandBuffer));
+
 	UI::Data.renderingData.featureRegister = m_featureRegister;
 	m_graph.emplace(m_configuration, m_taskRegister, Instance::Get().swapchain, m_resourceManager, m_materialManager);
 	updateGraph(m_taskRegister, *m_graph, m_scene);
 }
 
 void Renderer::render() {
+	m_currentFrame++;
 	m_stagingAllocations[m_currentFrame % 3].reset();
 	m_materialManager.update();
 	auto swapchainResolution = Instance::Get().swapchain.getResolution();
@@ -109,6 +114,13 @@ void Renderer::render() {
 		swapchainResolution.width,
 		swapchainResolution.height,
 	};
+
+	while (m_transientAllocations.size() > 0 && m_currentFrame > 3 &&
+		   m_transientAllocations.front().frame < (m_currentFrame - 3)) {
+		auto allocation = m_transientAllocations.front();
+		m_resourceManager.freeAllocation(allocation.allocation);
+		m_transientAllocations.pop();
+	}
 
 	glm::mat3 orientation =
 		glm::mat3(glm::rotate(glm::mat4(1.0f), UI::Data.lightingData.sunAngleRad, glm::vec3(1, 0, 0)));
@@ -208,4 +220,7 @@ void Renderer::execute(CommandBuffer&& commandBuffer) {
 	};
 
 	m_graphicsQueue.submit(1, &info, vk::Fence {});
+	if (auto transientAllocation = runner.getTransientAllocations()) {
+		m_transientAllocations.push({*transientAllocation, m_currentFrame});
+	}
 }

@@ -39,6 +39,12 @@ private:
 	std::size_t m_resourceCount;
 	Scene m_scene;
 
+
+	struct AllocationInfo{
+	    ResourceManager::AllocationIndex allocation;
+		std::size_t frame;
+	};
+	std::queue<AllocationInfo> m_transientAllocations;
 	std::array<StagingAllocation, 3> m_stagingAllocations;
 	std::size_t m_currentFrame = 0;
 

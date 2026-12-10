@@ -40,8 +40,6 @@ private:
 		std::array<ResourceManager::BufferDescription, SceneLoader::SceneBuffersCount>;
 	std::vector<SceneGeometryBufferDescriptions> m_sharedBuffersDescriptions;
 
-	ResourceManager::AllocationIndex m_dummyAllocation;
-
 	std::optional<ResourceManager::AllocationIndex> m_sharedAllocation;
 
 	std::optional<AccelerationStructureManager> m_asManager;

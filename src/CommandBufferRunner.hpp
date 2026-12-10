@@ -29,7 +29,7 @@ private:
 	void command(const CommandBuffer::BuildBLAS&);
 	void command(const CommandBuffer::BuildTLAS&);
 
-	ResourceManager::AllocationIndex m_transientAllocation;
+	std::optional<ResourceManager::AllocationIndex> m_transientAllocation;
 	StagingAllocation& m_stagingAllocation;
 
 public:
@@ -37,5 +37,5 @@ public:
 		vk::CommandBuffer& vulkanBuffer, CommandBuffer& commandBuffer, ResourceManager& resourceManager
 	);
 
-	ResourceManager::AllocationIndex getTransientAllocations() { return m_transientAllocation; }
+	std::optional<ResourceManager::AllocationIndex> getTransientAllocations() { return m_transientAllocation; }
 };

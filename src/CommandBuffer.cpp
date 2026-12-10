@@ -125,9 +125,9 @@ void CommandBuffer::copy(CommandBuffer::BufferIndex origin, CommandBuffer::Image
 			.origin = origin,
 			.destination = destination,
 			.region = {
-					   .originOffset = 0,
-					   .size = size,
-					   .destinationMip = 0,
+					   .bufferSize = size,
+					   .bufferOffset = 0,
+					   .mipLevel = 0,
 					   }
 	}
 	);
@@ -150,17 +150,7 @@ void CommandBuffer::copy(
 		.usage = ResourceUsage::Type::TransferDst,
 	});
 
-	m_operations.push_back(
-		BufferToImageCopy {
-			.origin = origin,
-			.destination = destination,
-			.region = {
-					   .originOffset = region.bufferOffset,
-					   .size = region.bufferSize,
-					   .destinationMip = region.mipLevel,
-					   }
-	}
-	);
+	m_operations.push_back(BufferToImageCopy {.origin = origin, .destination = destination, .region = region});
 }
 
 void CommandBuffer::uploadToBuffer(CommandBuffer::BufferIndex buffer, auto data, std::size_t offset) {

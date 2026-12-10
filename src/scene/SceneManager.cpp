@@ -67,14 +67,14 @@ void createPlaceholderTextures(
 	}
 	);
 
-	auto defaultNormal = commandBuffer.registerImage(images[0]);
+	auto defaultNormal = commandBuffer.registerImage(images[1]);
 	commandBuffer.clear(
 		defaultNormal,
 		{
 			{0.5f, 0.5f, 1.0f, 1.0f}
 	}
 	);
-	auto defautRoughnessMetallic = commandBuffer.registerImage(images[0]);
+	auto defautRoughnessMetallic = commandBuffer.registerImage(images[2]);
 	commandBuffer.clear(
 		defautRoughnessMetallic,
 		{
@@ -85,7 +85,6 @@ void createPlaceholderTextures(
 
 SceneManager::SceneManager(ResourceManager& resourceManager, MaterialManager& materialManager) :
 	m_resourceManager(resourceManager), m_materialManager(materialManager) {
-	m_scene.allocation = m_dummyAllocation;
 
 	if (Instance::Get().supportedExtensions.raytracing) {
 		m_asManager.emplace(m_resourceManager);
