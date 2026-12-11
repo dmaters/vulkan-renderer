@@ -14,7 +14,7 @@ struct overloaded : Ts... {
 };
 
 CommandBufferRunner::CommandBufferRunner(
-	vk::CommandBuffer& vulkanBuffer, CommandBuffer& commandBuffer, ResourceManager& resourceManager
+	vk::CommandBuffer& vulkanBuffer, const CommandBuffer& commandBuffer, ResourceManager& resourceManager
 ) :
 	m_resourceManager(resourceManager),
 	m_vulkanBuffer(vulkanBuffer),

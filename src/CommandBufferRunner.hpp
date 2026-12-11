@@ -34,7 +34,7 @@ private:
 
 public:
 	CommandBufferRunner(
-		vk::CommandBuffer& vulkanBuffer, CommandBuffer& commandBuffer, ResourceManager& resourceManager
+		vk::CommandBuffer& vulkanBuffer, const CommandBuffer& commandBuffer, ResourceManager& resourceManager
 	);
 
 	std::optional<ResourceManager::AllocationIndex> getTransientAllocations() { return m_transientAllocation; }

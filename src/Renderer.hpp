@@ -39,9 +39,8 @@ private:
 	std::size_t m_resourceCount;
 	Scene m_scene;
 
-
-	struct AllocationInfo{
-	    ResourceManager::AllocationIndex allocation;
+	struct AllocationInfo {
+		ResourceManager::AllocationIndex allocation;
 		std::size_t frame;
 	};
 	std::queue<AllocationInfo> m_transientAllocations;
@@ -56,7 +55,7 @@ public:
 	void render();
 
 	CommandBuffer getCommandBuffer();
-	void execute(CommandBuffer&& commandBuffer);
+	void execute(const CommandBuffer& commandBuffer);
 
 	void setResolution(int width, int height);
 	glm::ivec2 getResolution() const { return m_configuration.resolution; }

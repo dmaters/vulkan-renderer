@@ -92,7 +92,7 @@ Renderer::Renderer() :
 
 	auto commandBuffer = CommandBuffer(m_resourceManager, m_stagingAllocations[0]);
 	m_sceneManager.init(commandBuffer);
-	execute(std::move(commandBuffer));
+	execute(commandBuffer);
 
 	UI::Data.renderingData.featureRegister = m_featureRegister;
 	m_graph.emplace(m_configuration, m_taskRegister, Instance::Get().swapchain, m_resourceManager, m_materialManager);
@@ -132,7 +132,7 @@ void Renderer::render() {
 	if (m_loadingScene) {
 		auto commandBuffer = getCommandBuffer();
 		std::size_t loadedCount = m_sceneManager.sync(commandBuffer);
-		execute(std::move(commandBuffer));
+		execute(commandBuffer);
 
 		UI::Data.sceneData.resourceLoadedCount = loadedCount;
 
@@ -189,9 +189,8 @@ void Renderer::load(const std::filesystem::path& path) {
 	m_loadingScene = true;
 
 	auto commandBuffer = getCommandBuffer();
-
 	m_resourceCount = m_sceneManager.loadAsync(path, commandBuffer);
-	execute(std::move(commandBuffer));
+	execute(commandBuffer);
 
 	UI::Data.sceneData.scenePath = path.string();
 	UI::Data.sceneData.resourceCount = m_resourceCount;
@@ -199,7 +198,7 @@ void Renderer::load(const std::filesystem::path& path) {
 CommandBuffer Renderer::getCommandBuffer() {
 	return CommandBuffer(m_resourceManager, m_stagingAllocations[m_currentFrame % 3]);
 }
-void Renderer::execute(CommandBuffer&& commandBuffer) {
+void Renderer::execute(const CommandBuffer& commandBuffer) {
 	auto commandBufferAllocationResult = Instance::Get().device.allocateCommandBuffers(
 		vk::CommandBufferAllocateInfo {
 			.commandPool = m_commandPool,
