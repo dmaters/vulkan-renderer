@@ -1,10 +1,10 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <vulkan/vulkan.hpp>
 
 #include "CommandBuffer.hpp"
-#include "Instance.hpp"
 #include "RenderingConfiguration.hpp"
 #include "StagingAllocation.hpp"
 #include "material/MaterialManager.hpp"
@@ -16,11 +16,22 @@
 #include "scene/SceneManager.hpp"
 
 class Renderer {
+public:
+	struct SubmissionHandle {
+		vk::Semaphore semaphore;
+		std::size_t syncValue;
+
+		void wait();
+	};
+
 private:
 	vk::Queue m_graphicsQueue;
 	vk::Queue m_presentQueue;
 	vk::CommandPool m_commandPool;
 	vk::DescriptorPool m_descriptorPool;
+
+	vk::Semaphore m_semaphore;
+	std::size_t m_submitCount;
 
 	RenderingConfiguration m_configuration;
 
@@ -55,7 +66,9 @@ public:
 	void render();
 
 	CommandBuffer getCommandBuffer();
-	void execute(const CommandBuffer& commandBuffer);
+	SubmissionHandle submit(
+		const CommandBuffer& commandBuffer, std::optional<SubmissionHandle> waitForSubmission = std::nullopt
+	);
 
 	void setResolution(int width, int height);
 	glm::ivec2 getResolution() const { return m_configuration.resolution; }

@@ -85,7 +85,6 @@ void createPlaceholderTextures(
 
 SceneManager::SceneManager(ResourceManager& resourceManager, MaterialManager& materialManager) :
 	m_resourceManager(resourceManager), m_materialManager(materialManager) {
-
 	if (Instance::Get().supportedExtensions.raytracing) {
 		m_asManager.emplace(m_resourceManager);
 	}

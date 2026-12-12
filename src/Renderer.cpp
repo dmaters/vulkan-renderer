@@ -52,11 +52,20 @@ Renderer::Renderer() :
 	auto& instance = Instance::Get();
 	m_graphicsQueue = instance.device.getQueue(instance.queueFamiliesIndices.graphicsIndex, 0);
 	m_presentQueue = instance.device.getQueue(instance.queueFamiliesIndices.presentIndex, 0);
-	auto [status, commandPool] = instance.device.createCommandPool({
+	auto [poolStatus, commandPool] = instance.device.createCommandPool({
 		.queueFamilyIndex = instance.queueFamiliesIndices.graphicsIndex,
 
 	});
 	m_commandPool = commandPool;
+
+	vk::SemaphoreTypeCreateInfo semaphoreInfo {
+		.semaphoreType = vk::SemaphoreType::eTimeline,
+		.initialValue = 0,
+	};
+
+	auto [semaphoreStatus, semaphore] =
+		instance.device.createSemaphore(vk::SemaphoreCreateInfo {.pNext = &semaphoreInfo});
+	m_semaphore = semaphore;
 
 	auto swapchainResolution = Instance::Get().swapchain.getResolution();
 	m_configuration.resolution = {
@@ -92,7 +101,7 @@ Renderer::Renderer() :
 
 	auto commandBuffer = CommandBuffer(m_resourceManager, m_stagingAllocations[0]);
 	m_sceneManager.init(commandBuffer);
-	execute(commandBuffer);
+	submit(commandBuffer);
 
 	UI::Data.renderingData.featureRegister = m_featureRegister;
 	m_graph.emplace(m_configuration, m_taskRegister, Instance::Get().swapchain, m_resourceManager, m_materialManager);
@@ -132,7 +141,7 @@ void Renderer::render() {
 	if (m_loadingScene) {
 		auto commandBuffer = getCommandBuffer();
 		std::size_t loadedCount = m_sceneManager.sync(commandBuffer);
-		execute(commandBuffer);
+		submit(commandBuffer);
 
 		UI::Data.sceneData.resourceLoadedCount = loadedCount;
 
@@ -190,7 +199,7 @@ void Renderer::load(const std::filesystem::path& path) {
 
 	auto commandBuffer = getCommandBuffer();
 	m_resourceCount = m_sceneManager.loadAsync(path, commandBuffer);
-	execute(commandBuffer);
+	submit(commandBuffer);
 
 	UI::Data.sceneData.scenePath = path.string();
 	UI::Data.sceneData.resourceCount = m_resourceCount;
@@ -198,7 +207,9 @@ void Renderer::load(const std::filesystem::path& path) {
 CommandBuffer Renderer::getCommandBuffer() {
 	return CommandBuffer(m_resourceManager, m_stagingAllocations[m_currentFrame % 3]);
 }
-void Renderer::execute(const CommandBuffer& commandBuffer) {
+Renderer::SubmissionHandle Renderer::submit(
+	const CommandBuffer& commandBuffer, std::optional<SubmissionHandle> waitHandle
+) {
 	auto commandBufferAllocationResult = Instance::Get().device.allocateCommandBuffers(
 		vk::CommandBufferAllocateInfo {
 			.commandPool = m_commandPool,
@@ -209,17 +220,49 @@ void Renderer::execute(const CommandBuffer& commandBuffer) {
 	auto vulkanBuffer = commandBufferAllocationResult.value[0];
 
 	vulkanBuffer.begin(vk::CommandBufferBeginInfo {.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+
 	auto runner = CommandBufferRunner(vulkanBuffer, commandBuffer, m_resourceManager);
 
 	vulkanBuffer.end();
 
-	vk::SubmitInfo info {
-		.commandBufferCount = 1,
-		.pCommandBuffers = &vulkanBuffer,
+	vk::CommandBufferSubmitInfo commandBufferInfo {
+		.commandBuffer = vulkanBuffer,
 	};
 
-	m_graphicsQueue.submit(1, &info, vk::Fence {});
+	vk::SemaphoreSubmitInfo waitInfo;
+	if (waitHandle.has_value()) {
+		waitInfo = {
+			.semaphore = waitHandle->semaphore,
+			.value = waitHandle->syncValue,
+			.stageMask = vk::PipelineStageFlagBits2::eAllCommands,
+		};
+	}
+
+	m_submitCount++;
+	vk::SemaphoreSubmitInfo signalInfo {
+		.semaphore = m_semaphore,
+		.value = m_submitCount,
+	};
+
+	commandBufferInfo.pNext = &signalInfo;
+
+	auto submitStatus = m_graphicsQueue.submit2(
+		vk::SubmitInfo2 {
+			.waitSemaphoreInfoCount = waitHandle.has_value() ? 1u : 0,
+			.pWaitSemaphoreInfos = &waitInfo,
+			.commandBufferInfoCount = 1,
+			.pCommandBufferInfos = &commandBufferInfo,
+			.signalSemaphoreInfoCount = 1,
+			.pSignalSemaphoreInfos = &signalInfo,
+		}
+	);
+
 	if (auto transientAllocation = runner.getTransientAllocations()) {
 		m_transientAllocations.push({*transientAllocation, m_currentFrame});
 	}
+
+	return {
+		.semaphore = m_semaphore,
+		.syncValue = m_submitCount,
+	};
 }
