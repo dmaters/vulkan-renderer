@@ -1,7 +1,5 @@
 #include "scene/SceneManager.hpp"
 
-#include <stdlib.h>
-
 #include <array>
 #include <cstddef>
 #include <iostream>
@@ -10,10 +8,10 @@
 #include <span>
 #include <vector>
 
+#include "CommandBuffer.hpp"
 #include "Instance.hpp"
 #include "material/MaterialDefinitions.hpp"
 #include "resources/ResourceManager.hpp"
-#include "resources/ResourceWriteTransaction.hpp"
 #include "scene/Primitive.hpp"
 #include "scene/Scene.hpp"
 #include "scene/SceneLoader.hpp"
@@ -27,31 +25,8 @@ struct StagingBufferHandles {
 		sharedBuffers(handles), images(handles.begin() + SceneLoader::SceneBuffersCount + 1, handles.end()) {}
 };
 
-vk::CommandPool createCommandPool() {
-	auto& instance = Instance::Get();
-	auto [status, commandPool] = instance.device.createCommandPool(
-		vk::CommandPoolCreateInfo {
-			.flags = vk::CommandPoolCreateFlagBits::eTransient,
-			.queueFamilyIndex = instance.queueFamiliesIndices.graphicsIndex,
-		}
-	);
-	return commandPool;
-}
-
-void waitSemaphore(vk::Semaphore semaphore, uint64_t value) {
-	auto& device = Instance::Get().device;
-	auto waitResult = device.waitSemaphores(
-		vk::SemaphoreWaitInfo {
-			.semaphoreCount = 1,
-			.pSemaphores = &semaphore,
-			.pValues = &value,
-		},
-		UINT64_MAX
-	);
-}
-
 void createPlaceholderTextures(
-	ResourceManager& resourceManager, MaterialManager& materialManager, vk::Semaphore& semaphore, uint64_t signalValue
+	CommandBuffer& commandBuffer, ResourceManager& resourceManager, MaterialManager& materialManager
 ) {
 	std::vector<ResourceManager::ImageDescription> descriptions(3);
 	descriptions[0] = {
@@ -80,102 +55,43 @@ void createPlaceholderTextures(
 		.usage = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
 	};
 
-	auto allocationIndex =
-		resourceManager.createResources({ descriptions }, {}, ResourceManager::MemoryLocation::Device);
+	auto allocationIndex = resourceManager.createResources({descriptions}, {}, ResourceManager::MemoryLocation::Device);
 	auto images = resourceManager.getImages(allocationIndex);
 	materialManager.registerTextureGroup(std::vector<ImageHandle>(images.begin(), images.end()));
 
-	auto tempPool = createCommandPool();
-	ResourceWriteTransaction transaction(tempPool, resourceManager);
-	transaction.imageClear(
+	auto defaultAlbedo = commandBuffer.registerImage(images[0]);
+	commandBuffer.clear(
+		defaultAlbedo,
 		{
-			.handle = images[0],
-			.mipLevel = 0,
-			.initialLayout = vk::ImageLayout::eUndefined,
-			.finalLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-	},
-		vk::ClearColorValue { .float32 = std::array<float, 4> { 1.0f, 1.0f, 1.0f, 1.0f } }
+			{1.0f, 1.0f, 1.0f, 1.0f}
+	}
 	);
 
-	transaction.imageClear(
+	auto defaultNormal = commandBuffer.registerImage(images[1]);
+	commandBuffer.clear(
+		defaultNormal,
 		{
-			.handle = images[1],
-			.mipLevel = 0,
-			.initialLayout = vk::ImageLayout::eUndefined,
-			.finalLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-	},
-		vk::ClearColorValue { .float32 = std::array<float, 4> { 0.5f, 0.5f, 1.0f, 1.0f } }
+			{0.5f, 0.5f, 1.0f, 1.0f}
+	}
 	);
-
-	transaction.imageClear(
+	auto defautRoughnessMetallic = commandBuffer.registerImage(images[2]);
+	commandBuffer.clear(
+		defautRoughnessMetallic,
 		{
-			.handle = images[2],
-			.mipLevel = 0,
-			.initialLayout = vk::ImageLayout::eUndefined,
-			.finalLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-	},
-		vk::ClearColorValue { .float32 = std::array<float, 4> { 1.0f, 0.0f, 0.0f, 1.0f } }
+			{1.0f, 0.0f, 0.0f, 1.0f}
+	}
 	);
-	auto& instance = Instance::Get();
-	transaction.submit(instance.graphicQueue, semaphore, signalValue);
-
-	waitSemaphore(semaphore, signalValue);
-	instance.device.destroyCommandPool(tempPool);
-}
-
-ResourceManager::AllocationIndex createDummyAllocation(ResourceManager& resourceManager) {
-	SceneManager::SharedBufferContainer<ResourceManager::BufferDescription> dummyBuffers;
-	dummyBuffers.vertices = {
-		.size = 1,
-	};
-	dummyBuffers.vertexAttributes = {
-		.size = 1,
-		.usage = vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eVertexBuffer,
-	};
-	dummyBuffers.indices = {
-		.size = 1,
-		.usage = vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eIndexBuffer |
-				 vk::BufferUsageFlagBits::eStorageBuffer,
-	};
-	dummyBuffers.transforms = {
-		.size = 1,
-		.usage = vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eVertexBuffer |
-				 vk::BufferUsageFlagBits::eShaderDeviceAddress,
-	};
-	dummyBuffers.materialData = {
-		.size = 1,
-		.usage = vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eStorageBuffer,
-	};
-	dummyBuffers.primitiveData = {
-		.size = 1,
-		.usage = vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eStorageBuffer,
-	};
-
-
-	return resourceManager.createResources(
-		{},
-		std::vector<ResourceManager::BufferDescription>(dummyBuffers.values.begin(), dummyBuffers.values.end()),
-		ResourceManager::MemoryLocation::Device
-	);
-}
-
-vk::Semaphore createSemaphore() {
-	vk::SemaphoreTypeCreateInfo info {
-		.semaphoreType = vk::SemaphoreType::eTimeline,
-		.initialValue = 0,
-	};
-
-	auto [status, semaphore] = Instance::Get().device.createSemaphore({ .pNext = &info });
-	return semaphore;
 }
 
 SceneManager::SceneManager(ResourceManager& resourceManager, MaterialManager& materialManager) :
-	m_resourceManager(resourceManager), m_materialManager(materialManager), m_asManager(resourceManager) {
-	m_semaphore = createSemaphore();
-	m_dummyAllocation = createDummyAllocation(resourceManager);
-	m_scene.allocation = m_dummyAllocation;
+	m_resourceManager(resourceManager), m_materialManager(materialManager) {
+	if (Instance::Get().supportedExtensions.raytracing) {
+		m_asManager.emplace(m_resourceManager);
+	}
+}
 
-	createPlaceholderTextures(resourceManager, materialManager, m_semaphore, ++m_transferCount);
+void SceneManager::init(CommandBuffer& commandBuffer) {
+	createPlaceholderTextures(commandBuffer, m_resourceManager, m_materialManager);
 }
 
 static uint8_t getMipLevels(int width, int height) {
@@ -185,7 +101,7 @@ static uint8_t getMipLevels(int width, int height) {
 }
 
 void mergeBuffers(
-	ResourceWriteTransaction& transaction,
+	CommandBuffer& commandBuffer,
 	std::span<const BufferHandle> previousBuffers,
 	std::span<const BufferHandle> newBuffers,
 	const std::vector<SceneLoader::SceneInstance>& sceneData,
@@ -201,16 +117,16 @@ void mergeBuffers(
 	}
 
 	for (int b = 0; b < SceneLoader::SceneBuffersCount; b++) {
-		transaction.copy(
-			ResourceWriteTransaction::BufferReference {
-				.handle = previousBuffers[b],
-				.size = (uint32_t)bufferSizes.values[b],
-				.offset = 0,
-			},
-			ResourceWriteTransaction::BufferReference {
-				.handle = newBuffers[b],
-				.size = (uint32_t)bufferSizes.values[b],
-				.offset = 0,
+		auto origin = commandBuffer.registerBuffer(previousBuffers[b]);
+		auto destination = commandBuffer.registerBuffer(newBuffers[b]);
+
+		commandBuffer.copy(
+			origin,
+			destination,
+			{
+				.originOffset = 0,
+				.destinationOffset = 0,
+				.size = bufferSizes.values[b],
 			}
 		);
 	}
@@ -235,16 +151,16 @@ void mergeBuffers(
 		}
 
 		for (int b = 0; b < SceneLoader::SceneBuffersCount; b++) {
-			transaction.copy(
-				ResourceWriteTransaction::BufferReference {
-					.handle = previousBuffers[b],
-					.size = (uint32_t)bufferSizes.values[b],
-					.offset = (uint32_t)offsets.values[b],
-				},
-				ResourceWriteTransaction::BufferReference {
-					.handle = newBuffers[b],
-					.size = (uint32_t)bufferSizes.values[b],
-					.offset = (uint32_t)offsets.values[b],
+			auto origin = commandBuffer.registerBuffer(previousBuffers[b]);
+			auto destination = commandBuffer.registerBuffer(newBuffers[b]);
+
+			commandBuffer.copy(
+				origin,
+				destination,
+				{
+					.originOffset = offsets.values[b],
+					.destinationOffset = offsets.values[b],
+					.size = bufferSizes.values[b],
 				}
 			);
 		}
@@ -252,24 +168,24 @@ void mergeBuffers(
 }
 
 void uploadBuffers(
-	ResourceWriteTransaction& transaction,
+	CommandBuffer& commandBuffer,
 	std::span<const BufferHandle> stagingBuffers,
 	std::span<const BufferHandle> bufferHandles,
 	std::span<const std::size_t> deviceBufferOffsets,
 	ResourceManager& resourceManager
 ) {
 	for (int i = 0; i < stagingBuffers.size(); i++) {
+		auto staging = commandBuffer.registerBuffer(stagingBuffers[i]);
+		auto buffer = commandBuffer.registerBuffer(bufferHandles[i]);
+
 		auto size = resourceManager.getBuffer(stagingBuffers[i]).size;
-		transaction.copy(
-			ResourceWriteTransaction::BufferReference {
-				.handle = stagingBuffers[i],
-				.size = (uint32_t)size,
-				.offset = 0,
-			},
-			ResourceWriteTransaction::BufferReference {
-				.handle = bufferHandles[i],
-				.size = (uint32_t)size,
-				.offset = (uint32_t)deviceBufferOffsets[i],
+		commandBuffer.copy(
+			staging,
+			buffer,
+			{
+				.originOffset = 0,
+				.destinationOffset = deviceBufferOffsets[i],
+				.size = size,
 			}
 		);
 	}
@@ -293,30 +209,28 @@ std::size_t getBaseImageSize(vk::Extent3D resolution, vk::Format format) {
 }
 
 void uploadImages(
-	ResourceWriteTransaction& transaction,
+	CommandBuffer& commandBuffer,
 	std::span<const std::size_t> images,
 	std::span<const ImageHandle> handles,
 	std::span<const BufferHandle> stagingBuffers,
 	ResourceManager& resourceManager
 ) {
-	for (auto imageIndex : images) {
-		auto& image = resourceManager.getImage(handles[imageIndex]);
+	for (auto readyImageIndex : images) {
+		auto& image = resourceManager.getImage(handles[readyImageIndex]);
+		auto stagingIndex = commandBuffer.registerBuffer(stagingBuffers[readyImageIndex]);
+		auto imageIndex = commandBuffer.registerImage(handles[readyImageIndex]);
 
 		std::size_t mipOffset = 0;
 		std::size_t mipLevels = getMipLevels(image.size.width, image.size.height);
 		std::size_t mipSize = getBaseImageSize(image.size, image.format);
-		for (int mip = 0; mip < mipLevels; mip++) {
-			transaction.copy(
-				ResourceWriteTransaction::BufferReference {
-					.handle = stagingBuffers[imageIndex],
-					.size = static_cast<uint32_t>(mipSize),
-					.offset = (uint32_t)mipOffset,
-				},
-				ResourceWriteTransaction::ImageReference {
-					.handle = handles[imageIndex],
-					.mipLevel = static_cast<uint32_t>(mip),
-					.initialLayout = vk::ImageLayout::eUndefined,
-					.finalLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+		for (std::size_t mip = 0; mip < mipLevels; mip++) {
+			commandBuffer.copy(
+				stagingIndex,
+				imageIndex,
+				{
+					.bufferSize = mipSize,
+					.bufferOffset = mipOffset,
+					.mipLevel = mip,
 				}
 			);
 			mipOffset += mipSize;
@@ -336,16 +250,14 @@ void composePrimitives(
 ) {
 	outputPrimitives.reserve(outputPrimitives.size() + scenePrimitives.size());
 	for (const auto& primitive : scenePrimitives) {
-		outputPrimitives.push_back(
-			{
-				.baseVertex = primitive.baseVertex + baseOffsets.vertexOffset,
-				.baseIndex = primitive.baseIndex + baseOffsets.indexOffset,
-				.vertexCount = primitive.vertexCount,
-				.indexCount = primitive.indexCount,
-				.materialIndex = primitive.materialIndex + baseOffsets.materialOffset,
-				.baseTransform = baseOffsets.tranformOffset,
-			}
-		);
+		outputPrimitives.push_back({
+			.baseVertex = primitive.baseVertex + baseOffsets.vertexOffset,
+			.baseIndex = primitive.baseIndex + baseOffsets.indexOffset,
+			.vertexCount = primitive.vertexCount,
+			.indexCount = primitive.indexCount,
+			.materialIndex = primitive.materialIndex + baseOffsets.materialOffset,
+			.baseTransform = baseOffsets.tranformOffset,
+		});
 	}
 }
 
@@ -387,9 +299,7 @@ struct Descriptions {
 };
 
 Descriptions queryDescriptions(
-	SceneLoader& loader,
-	Scene& mergedScene,
-	std::span<const SharedBuffersDescriptions> sceneSharedBuffers
+	SceneLoader& loader, Scene& mergedScene, std::span<const SharedBuffersDescriptions> sceneSharedBuffers
 ) {
 	auto sceneAllocationInfo = loader.getAllocationInfo();
 
@@ -413,12 +323,10 @@ Descriptions queryDescriptions(
 		sharedBuffers[i].usage |= sceneAllocationInfo.geometryBuffers[i].usage;
 	}
 
-	sharedBuffers.push_back(
-		{
-			.size = (uint32_t)(mergedScene.primitives.size() * sizeof(Primitive::ShaderObject)),
-			.usage = vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
-		}
-	);
+	sharedBuffers.push_back({
+		.size = (uint32_t)(mergedScene.primitives.size() * sizeof(Primitive::ShaderObject)),
+		.usage = vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
+	});
 
 	sceneImages.insert(sceneImages.end(), sceneAllocationInfo.images.begin(), sceneAllocationInfo.images.end());
 
@@ -427,12 +335,10 @@ Descriptions queryDescriptions(
 		sceneAllocationInfo.stagingSharedBuffers.begin(),
 		sceneAllocationInfo.stagingSharedBuffers.end()
 	);
-	stagingBuffers.push_back(
-		{
-			.size = (uint32_t)(mergedScene.primitives.size() * sizeof(Primitive::ShaderObject)),
-			.usage = vk::BufferUsageFlagBits::eTransferSrc,
-		}
-	);
+	stagingBuffers.push_back({
+		.size = (uint32_t)(mergedScene.primitives.size() * sizeof(Primitive::ShaderObject)),
+		.usage = vk::BufferUsageFlagBits::eTransferSrc,
+	});
 
 	stagingBuffers.insert(
 		stagingBuffers.end(),
@@ -485,8 +391,7 @@ void loadData(
 	}
 }
 
-
-SceneManager::ResourceCount SceneManager::loadAsync(const std::filesystem::path& path) {
+SceneManager::ResourceCount SceneManager::loadAsync(const std::filesystem::path& path, CommandBuffer& commandBuffer) {
 	if (!std::filesystem::exists(path)) {
 		std::cout << "Scene not found : " + path.relative_path().string() << std::endl;
 		abort();
@@ -496,8 +401,6 @@ SceneManager::ResourceCount SceneManager::loadAsync(const std::filesystem::path&
 
 	m_scenes.push_back(std::move(sceneInstance));
 	auto mergedScene = mergeSceneInstances(m_scenes);
-
-	auto commandPool = createCommandPool();
 
 	auto descriptions = queryDescriptions(*sceneLoader, mergedScene, m_sharedBuffersDescriptions);
 
@@ -511,32 +414,28 @@ SceneManager::ResourceCount SceneManager::loadAsync(const std::filesystem::path&
 	auto sharedAllocation =
 		m_resourceManager.createResources({}, descriptions.sharedBuffers, ResourceManager::MemoryLocation::Device);
 
-
 	loadData(*sceneLoader, stagingAllocation, sceneAllocation, mergedScene, m_resourceManager, m_materialManager);
 
-	ResourceWriteTransaction transaction(commandPool, m_resourceManager);
 	auto stagingBufferHandles = StagingBufferHandles(m_resourceManager.getBuffers(stagingAllocation));
 	auto sharedBufferHandles = SharedBufferContainer<BufferHandle>(m_resourceManager.getBuffers(sharedAllocation));
 
 	uploadBuffers(
-		transaction,
-		std::array { stagingBufferHandles.sharedBuffers.primitiveData },
-		std::array { sharedBufferHandles.primitiveData },
-		std::array { std::size_t(0) },
+		commandBuffer,
+		std::array {stagingBufferHandles.sharedBuffers.primitiveData},
+		std::array {sharedBufferHandles.primitiveData},
+		std::array {std::size_t(0)},
 		m_resourceManager
 	);
 
 	if (m_sharedAllocation) {
 		mergeBuffers(
-			transaction,
+			commandBuffer,
 			m_resourceManager.getBuffers(*m_sharedAllocation),
 			m_resourceManager.getBuffers(sharedAllocation),
 			m_scenes,
 			m_scenes.size() - 1
 		);
 	}
-
-	transaction.submit(Instance::Get().transferQueue, m_semaphore, ++m_transferCount);
 
 	m_scenesAllocations.push_back(sceneAllocation);
 	m_sharedBuffersDescriptions.push_back(descriptions.sharedBufferDescriptions);
@@ -546,14 +445,13 @@ SceneManager::ResourceCount SceneManager::loadAsync(const std::filesystem::path&
 			.mergedScene = mergedScene,
 			.stagingAllocation = stagingAllocation,
 			.sharedAllocation = sharedAllocation,
-			.commandPool = commandPool,
 		}
 	);
 
 	return SceneLoader::SceneBuffersCount + m_resourceManager.getImages(sceneAllocation).size();
 }
 
-SceneManager::LoadedResourceCount SceneManager::sync() {
+SceneManager::LoadedResourceCount SceneManager::sync(CommandBuffer& commandBuffer) {
 	auto delta = m_loadingData->sceneLoader->queryLoadStatus();
 	std::size_t sceneIndex = m_scenes.size() - 1;
 
@@ -562,11 +460,10 @@ SceneManager::LoadedResourceCount SceneManager::sync() {
 
 	m_loadingData->resourceLoadedCount = count;
 	auto stagingBufferHandles = StagingBufferHandles(m_resourceManager.getBuffers(m_loadingData->stagingAllocation));
-	ResourceWriteTransaction transaction(m_loadingData->commandPool, m_resourceManager);
 
 	if (delta.loadedImages.size() > 0) {
 		uploadImages(
-			transaction,
+			commandBuffer,
 			delta.loadedImages,
 			m_resourceManager.getImages(m_scenesAllocations[sceneIndex]),
 			stagingBufferHandles.images,
@@ -585,7 +482,7 @@ SceneManager::LoadedResourceCount SceneManager::sync() {
 		}
 
 		uploadBuffers(
-			transaction,
+			commandBuffer,
 			stagingBufferHandles.sharedBuffers.sceneLoaderBuffers(),
 			sharedBuffers,
 			offsets.values,
@@ -593,29 +490,28 @@ SceneManager::LoadedResourceCount SceneManager::sync() {
 		);
 
 		if (Instance::Get().supportedExtensions.raytracing) {
-			auto sharedBuffersValues = SharedBufferContainer<BufferHandle>(sharedBuffers);
-
-			m_asManager.addScene(
-				m_scenes.back(), sharedBuffersValues.vertices, sharedBuffersValues.indices, transaction
+			auto primitiveCount = m_scenes.back().primitives.size();
+			m_asManager->addToScene(
+				commandBuffer,
+				SharedBufferContainer<BufferHandle>(sharedBuffers).vertices,
+				SharedBufferContainer<BufferHandle>(sharedBuffers).indices,
+				std::span(
+					m_loadingData->mergedScene.primitives.end() - primitiveCount,
+					m_loadingData->mergedScene.primitives.end()
+				),
+				std::span(
+					m_loadingData->mergedScene.transforms.end() - primitiveCount,
+					m_loadingData->mergedScene.transforms.end()
+				)
 			);
-			auto tlasData = m_asManager.buildTLAS(m_loadingData->mergedScene, transaction);
-
-			m_loadingData->mergedScene.tlas = Scene::TLAS {
-				.tlasBuffer = m_resourceManager.getBuffers(tlasData.allocationIndex)[0],
-				.as = tlasData.accelerationStructure,
-			};
 		}
 	}
-	waitSemaphore(m_semaphore, m_transferCount);
-	transaction.submit(Instance::Get().graphicQueue, m_semaphore, ++m_transferCount);
 
 	return count;
 }
 
 Scene SceneManager::getScene() {
 	if (!m_loadingData) return m_scene;
-
-	waitSemaphore(m_semaphore, m_transferCount);
 
 	m_scene = std::move(m_loadingData->mergedScene);
 	m_scenesGeometry.push_back(m_loadingData->sceneLoader->getSceneGeometry());
@@ -633,12 +529,17 @@ Scene SceneManager::getScene() {
 
 	m_sharedAllocation = m_loadingData->sharedAllocation;
 	m_scene.allocation = m_loadingData->sharedAllocation;
-	Instance::Get().device.destroyCommandPool(m_loadingData->commandPool);
-	m_loadingData = std::nullopt;
-
 	if (Instance::Get().supportedExtensions.raytracing) {
-		m_asManager.cleanup();
+		auto tlasData = m_asManager->getTLAS();
+		m_scene.tlas.emplace(
+			Scene::TLAS {
+				.tlasBuffer = tlasData.buffer,
+				.as = tlasData.accelerationStructure,
+			}
+		);
 	}
+
+	m_loadingData = std::nullopt;
 
 	return m_scene;
 }

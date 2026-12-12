@@ -147,9 +147,15 @@ std::unordered_set<std::string> getSupportedExtensions(vk::PhysicalDevice device
 }
 
 static const std::vector<const char*> _defaultExtensions {
-	"VK_KHR_swapchain",			 "VK_KHR_dynamic_rendering",   "VK_KHR_depth_stencil_resolve",
-	"VK_KHR_create_renderpass2", "VK_KHR_multiview",		   "VK_KHR_maintenance2",
-	"VK_KHR_synchronization2",	 "VK_EXT_descriptor_indexing", "VK_KHR_push_descriptor",
+	"VK_KHR_swapchain",
+	"VK_KHR_dynamic_rendering",
+	"VK_KHR_depth_stencil_resolve",
+	"VK_KHR_create_renderpass2",
+	"VK_KHR_multiview",
+	"VK_KHR_maintenance2",
+	"VK_KHR_synchronization2",
+	"VK_EXT_descriptor_indexing",
+	"VK_KHR_push_descriptor",
 };
 
 static const std::vector<const char*> _raytracingExtensions {
@@ -176,19 +182,17 @@ DeviceInfo createDevice(vk::PhysicalDevice physicalDevice) {
 		{
 			.queueFamilyIndex = (uint32_t)queueFamilies.graphicsIndex,
 			.queueCount = 1,
-			.pQueuePriorities = std::array<float, 3> { 1.f, 1.f, 1.f }.data(),
+			.pQueuePriorities = std::array<float, 3> {1.f, 1.f, 1.f}.data(),
 		 },
 	};
 
 	if (queueFamilies.graphicsIndex != queueFamilies.transferIndex)
-		queueInfo.push_back(
-			{
-				.queueFamilyIndex = (uint32_t)queueFamilies.transferIndex,
-				.queueCount = 1,
-				.pQueuePriorities = std::array<float, 3> { 1.f, 1.f, 1.f }
-					  .data()
-		  }
-		);
+		queueInfo.push_back({
+			.queueFamilyIndex = (uint32_t)queueFamilies.transferIndex,
+			.queueCount = 1,
+			.pQueuePriorities = std::array<float, 3> {1.f, 1.f, 1.f}
+				.data()
+		});
 
 	vk::StructureChain<
 		vk::PhysicalDeviceFeatures2,
@@ -199,8 +203,8 @@ DeviceInfo createDevice(vk::PhysicalDevice physicalDevice) {
 		vk::PhysicalDeviceRayQueryFeaturesKHR,
 		vk::PhysicalDeviceAccelerationStructureFeaturesKHR>
 		extensionsFeatures = {
-			{ .features = { .multiDrawIndirect = true } },
-			{ .shaderDrawParameters = true },
+			{.features = {.multiDrawIndirect = true}},
+			{.shaderDrawParameters = true},
 			{
 				.descriptorIndexing = true,
 				.descriptorBindingSampledImageUpdateAfterBind = true,
@@ -217,9 +221,9 @@ DeviceInfo createDevice(vk::PhysicalDevice physicalDevice) {
 				.synchronization2 = true,
 				.dynamicRendering = true,
 			 },
-			{ .rayTracingPipeline = true },
-			{ .rayQuery = true },
-			{ .accelerationStructure = true },
+			{.rayTracingPipeline = true},
+			{.rayQuery = true},
+			{.accelerationStructure = true},
 	};
 
 	std::vector<const char*> extensions;
@@ -314,8 +318,8 @@ Instance& Instance::Create(GLFWwindow& window) {
 		.presentQueue = graphicQueue,
 		.queueFamiliesIndices = getQueueFamilies(physicalDevice),
 		.supportedExtensions = {
-		    .raytracing = raytracingSupport,
-		}
+								.raytracing = raytracingSupport,
+								}
 	};
 
 	Instance::_instance->swapchain = Swapchain::Create();

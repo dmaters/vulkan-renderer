@@ -11,6 +11,8 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "CommandBuffer.hpp"
+#include "CommandBufferRunner.hpp"
 #include "Instance.hpp"
 #include "Swapchain.hpp"
 #include "material/MaterialManager.hpp"
@@ -50,6 +52,20 @@ Renderer::Renderer() :
 	auto& instance = Instance::Get();
 	m_graphicsQueue = instance.device.getQueue(instance.queueFamiliesIndices.graphicsIndex, 0);
 	m_presentQueue = instance.device.getQueue(instance.queueFamiliesIndices.presentIndex, 0);
+	auto [poolStatus, commandPool] = instance.device.createCommandPool({
+		.queueFamilyIndex = instance.queueFamiliesIndices.graphicsIndex,
+
+	});
+	m_commandPool = commandPool;
+
+	vk::SemaphoreTypeCreateInfo semaphoreInfo {
+		.semaphoreType = vk::SemaphoreType::eTimeline,
+		.initialValue = 0,
+	};
+
+	auto [semaphoreStatus, semaphore] =
+		instance.device.createSemaphore(vk::SemaphoreCreateInfo {.pNext = &semaphoreInfo});
+	m_semaphore = semaphore;
 
 	auto swapchainResolution = Instance::Get().swapchain.getResolution();
 	m_configuration.resolution = {
@@ -79,13 +95,22 @@ Renderer::Renderer() :
 
 	registerPasses();
 
+	for (auto& allocation : m_stagingAllocations) {
+		allocation = StagingAllocation(m_resourceManager);
+	}
+
+	auto commandBuffer = CommandBuffer(m_resourceManager, m_stagingAllocations[0]);
+	m_sceneManager.init(commandBuffer);
+	submit(commandBuffer);
+
 	UI::Data.renderingData.featureRegister = m_featureRegister;
 	m_graph.emplace(m_configuration, m_taskRegister, Instance::Get().swapchain, m_resourceManager, m_materialManager);
-	reloadGraphBuffers(m_scene.allocation, m_sharedSceneBuffers, m_resourceManager, *m_graph);
 	updateGraph(m_taskRegister, *m_graph, m_scene);
 }
 
 void Renderer::render() {
+	m_currentFrame++;
+	m_stagingAllocations[m_currentFrame % 3].reset();
 	m_materialManager.update();
 	auto swapchainResolution = Instance::Get().swapchain.getResolution();
 
@@ -99,6 +124,13 @@ void Renderer::render() {
 		swapchainResolution.height,
 	};
 
+	while (m_transientAllocations.size() > 0 && m_currentFrame > 3 &&
+		   m_transientAllocations.front().frame < (m_currentFrame - 3)) {
+		auto allocation = m_transientAllocations.front();
+		m_resourceManager.freeAllocation(allocation.allocation);
+		m_transientAllocations.pop();
+	}
+
 	glm::mat3 orientation =
 		glm::mat3(glm::rotate(glm::mat4(1.0f), UI::Data.lightingData.sunAngleRad, glm::vec3(1, 0, 0)));
 
@@ -107,7 +139,10 @@ void Renderer::render() {
 	bool res = m_graph->submit(m_scene);
 
 	if (m_loadingScene) {
-		std::size_t loadedCount = m_sceneManager.sync();
+		auto commandBuffer = getCommandBuffer();
+		std::size_t loadedCount = m_sceneManager.sync(commandBuffer);
+		submit(commandBuffer);
+
 		UI::Data.sceneData.resourceLoadedCount = loadedCount;
 
 		if (loadedCount == m_resourceCount) {
@@ -148,7 +183,7 @@ void Renderer::render() {
 void Renderer::setResolution(int width, int height) {
 	auto& swapchain = Instance::Get().swapchain;
 
-	swapchain.setResolutionHint({ (uint32_t)width, (uint32_t)height });
+	swapchain.setResolutionHint({(uint32_t)width, (uint32_t)height});
 	swapchain.rebuild();
 
 	m_configuration.resolution = {
@@ -161,8 +196,73 @@ void Renderer::setResolution(int width, int height) {
 void Renderer::load(const std::filesystem::path& path) {
 	Instance::Get().device.waitIdle();
 	m_loadingScene = true;
-	m_resourceCount = m_sceneManager.loadAsync(path);
+
+	auto commandBuffer = getCommandBuffer();
+	m_resourceCount = m_sceneManager.loadAsync(path, commandBuffer);
+	submit(commandBuffer);
 
 	UI::Data.sceneData.scenePath = path.string();
 	UI::Data.sceneData.resourceCount = m_resourceCount;
+}
+CommandBuffer Renderer::getCommandBuffer() {
+	return CommandBuffer(m_resourceManager, m_stagingAllocations[m_currentFrame % 3]);
+}
+Renderer::SubmissionHandle Renderer::submit(
+	const CommandBuffer& commandBuffer, std::optional<SubmissionHandle> waitHandle
+) {
+	auto commandBufferAllocationResult = Instance::Get().device.allocateCommandBuffers(
+		vk::CommandBufferAllocateInfo {
+			.commandPool = m_commandPool,
+			.level = vk::CommandBufferLevel::ePrimary,
+			.commandBufferCount = 1,
+		}
+	);
+	auto vulkanBuffer = commandBufferAllocationResult.value[0];
+
+	vulkanBuffer.begin(vk::CommandBufferBeginInfo {.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+
+	auto runner = CommandBufferRunner(vulkanBuffer, commandBuffer, m_resourceManager);
+
+	vulkanBuffer.end();
+
+	vk::CommandBufferSubmitInfo commandBufferInfo {
+		.commandBuffer = vulkanBuffer,
+	};
+
+	vk::SemaphoreSubmitInfo waitInfo;
+	if (waitHandle.has_value()) {
+		waitInfo = {
+			.semaphore = waitHandle->semaphore,
+			.value = waitHandle->syncValue,
+			.stageMask = vk::PipelineStageFlagBits2::eAllCommands,
+		};
+	}
+
+	m_submitCount++;
+	vk::SemaphoreSubmitInfo signalInfo {
+		.semaphore = m_semaphore,
+		.value = m_submitCount,
+	};
+
+	commandBufferInfo.pNext = &signalInfo;
+
+	auto submitStatus = m_graphicsQueue.submit2(
+		vk::SubmitInfo2 {
+			.waitSemaphoreInfoCount = waitHandle.has_value() ? 1u : 0,
+			.pWaitSemaphoreInfos = &waitInfo,
+			.commandBufferInfoCount = 1,
+			.pCommandBufferInfos = &commandBufferInfo,
+			.signalSemaphoreInfoCount = 1,
+			.pSignalSemaphoreInfos = &signalInfo,
+		}
+	);
+
+	if (auto transientAllocation = runner.getTransientAllocations()) {
+		m_transientAllocations.push({*transientAllocation, m_currentFrame});
+	}
+
+	return {
+		.semaphore = m_semaphore,
+		.syncValue = m_submitCount,
+	};
 }
