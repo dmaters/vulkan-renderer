@@ -1,5 +1,6 @@
 #include <vector>
 
+#include "Instance.hpp"
 #include "Renderer.hpp"
 #include "rendergraph/RenderGraphPasses.hpp"
 #include "resources/ResourceManager.hpp"

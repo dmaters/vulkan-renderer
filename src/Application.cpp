@@ -9,6 +9,7 @@
 #include <iostream>
 #include <memory>
 
+#include "Instance.hpp"
 #include "Renderer.hpp"
 
 static void check_vk_result(VkResult err) {
