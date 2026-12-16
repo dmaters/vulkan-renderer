@@ -60,6 +60,9 @@ void Renderer::registerPasses() {
 	auto ssr = core::ssr(context, sceneData, gbuffer, hdrCopy, hiz, hdrOutput);
 	m_featureRegister.addTask(hdrOutputFeature, ssr, "SSR");
 
+	auto hbao = post_processing::hbao(context, sceneData, gbuffer, hdrOutput);
+	m_featureRegister.addTask(hdrOutputFeature, hbao, "HBAO");
+
 	auto sdrOutput = core::sdrOutput(context);
 	auto composition = post_processing::composition(context, hdrOutput, sdrOutput);
 	auto compositionFeature = m_featureRegister.addFeature("Composition");

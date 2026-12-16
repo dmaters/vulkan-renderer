@@ -86,6 +86,7 @@ namespace core {
 namespace post_processing {
 	TaskIndex composition(PassBuildContext&, TaskIndex hdrOutput, TaskIndex sdrOutput);
 	TaskIndex fxaa(PassBuildContext&, TaskIndex sdrCopy, TaskIndex sdrOutput);
+	TaskIndex hbao(PassBuildContext& context, TaskIndex sceneData, TaskIndex gbuffer, TaskIndex hdrOutput);
 
 }  // namespace post_processing
 
